@@ -90,6 +90,139 @@
       padding: 2px 10px; border-radius: 20px;
       font-size: 10px; font-weight: 700; text-transform: uppercase;
     }
+
+    /* ========================================================
+       GLOBALLY SHIFT INDIGO & PURPLE TO PREMIUM BLUE / SKY
+       ======================================================== */
+    .text-indigo-400, .text-purple-400 { color: #3b82f6 !important; }
+    .text-indigo-300 { color: #60a5fa !important; }
+    .bg-indigo-600\/15, .bg-purple-500\/15, .bg-indigo-500\/15 { background-color: rgba(59, 130, 246, 0.15) !important; }
+    .bg-indigo-500\/20 { background-color: rgba(59, 130, 246, 0.2) !important; }
+    .border-indigo-500\/30, .border-purple-500\/20, .border-indigo-500\/20 { border-color: rgba(59, 130, 246, 0.3) !important; }
+    .border-indigo-500\/40 { border-color: rgba(59, 130, 246, 0.4) !important; }
+    .bg-indigo-500\/10 { background-color: rgba(59, 130, 246, 0.1) !important; }
+    .bg-indigo-600 { background-color: #2563eb !important; }
+    .bg-indigo-600:hover { background-color: #1d4ed8 !important; }
+    .focus\:border-indigo-500:focus { border-color: #3b82f6 !important; }
+    .nav-item.active {
+      background: rgba(37,99,235,0.15) !important;
+      color: #93c5fd !important;
+      border-color: rgba(37,99,235,0.3) !important;
+    }
+
+    /* ========================================================
+       PREMIUM HIGH-CONTRAST LIGHT THEME STYLE OVERRIDES
+       ======================================================== */
+    body.light-theme {
+      background-color: #f8fafc;
+      background-image:
+        radial-gradient(at 0% 0%, rgba(37,99,235,0.07) 0, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(30,41,59,0.04) 0, transparent 50%);
+      color: #0f172a;
+    }
+    body.light-theme header {
+      background: rgba(255, 255, 255, 0.88) !important;
+      border-color: rgba(226, 232, 240, 0.9) !important;
+    }
+    body.light-theme header h1 {
+      color: #0f172a;
+    }
+    body.light-theme aside {
+      background: rgba(255, 255, 255, 0.5) !important;
+      border-color: rgba(226, 232, 240, 0.9) !important;
+    }
+    body.light-theme .glass-card {
+      background: #ffffff !important;
+      border: 1px solid rgba(226, 232, 240, 0.9) !important;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.01), 0 20px 25px -5px rgba(59,130,246,0.03) !important;
+    }
+    body.light-theme .nav-item {
+      color: #334155;
+    }
+    body.light-theme .nav-item:hover {
+      background: rgba(0, 0, 0, 0.02);
+      color: #0f172a;
+    }
+    body.light-theme .nav-item.active {
+      background: #2563eb !important;
+      color: #ffffff !important;
+      border-color: #2563eb !important;
+    }
+
+    /* High contrast text colors for Light Theme */
+    body.light-theme .text-slate-100 { color: #0f172a !important; }
+    body.light-theme .text-slate-200 { color: #1e293b !important; }
+    body.light-theme .text-slate-300 { color: #1e293b !important; }
+    body.light-theme .text-slate-400 { color: #334155 !important; }
+    body.light-theme .text-slate-500 { color: #475569 !important; }
+    body.light-theme .text-white { color: #0f172a !important; }
+    body.light-theme .text-xs.text-slate-400 { color: #475569 !important; }
+    body.light-theme .text-slate-600 { color: #475569 !important; }
+    body.light-theme td { color: #1e293b !important; }
+
+    /* Light Theme backgrounds */
+    body.light-theme .bg-slate-900\/60 { background-color: #f1f5f9 !important; }
+    body.light-theme .bg-slate-900\/50 { background-color: #f1f5f9 !important; }
+    body.light-theme .bg-slate-900\/40 { background-color: #f8fafc !important; }
+    body.light-theme .bg-slate-900\/30 { background-color: #f8fafc !important; }
+    body.light-theme .bg-slate-900 { background-color: #e2e8f0 !important; }
+    body.light-theme .bg-slate-950 { background-color: #f8fafc !important; }
+
+    /* Light Theme borders */
+    body.light-theme .border-slate-800\/80 { border-color: rgba(226, 232, 240, 0.9) !important; }
+    body.light-theme .border-slate-800\/60 { border-color: rgba(226, 232, 240, 0.9) !important; }
+    body.light-theme .border-slate-800\/50 { border-color: rgba(226, 232, 240, 0.8) !important; }
+    body.light-theme .border-slate-800\/40 { border-color: rgba(226, 232, 240, 0.8) !important; }
+    body.light-theme .border-slate-800 { border-color: #cbd5e1 !important; }
+    body.light-theme .border-slate-700 { border-color: #cbd5e1 !important; }
+    body.light-theme .divide-slate-800\/40 > * { border-color: #e2e8f0 !important; }
+
+    /* Light Theme modals */
+    body.light-theme #detail-modal { background: rgba(15, 23, 42, 0.3) !important; }
+    body.light-theme .modal-box {
+      background: #ffffff !important;
+      border-color: #e2e8f0 !important;
+      color: #1e293b !important;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.05), 0 10px 10px -5px rgba(0,0,0,0.02) !important;
+    }
+    body.light-theme .field-row { border-bottom-color: rgba(0, 0, 0, 0.05) !important; }
+    body.light-theme .field-value { color: #0f172a !important; }
+    body.light-theme .field-label { color: #475569 !important; }
+
+    /* Scrollbars & Theme Toggles */
+    body.light-theme ::-webkit-scrollbar-thumb { background: #cbd5e1 !important; }
+    body.light-theme .dark-toggle-btn {
+      color: #334155 !important;
+      background-color: #f1f5f9 !important;
+      border-color: #e2e8f0 !important;
+    }
+    body.light-theme .dark-toggle-btn:hover {
+      color: #0f172a !important;
+      background-color: #cbd5e1 !important;
+    }
+
+    /* Light Theme Status Badges overrides */
+    body.light-theme .text-emerald-400 { color: #047857 !important; }
+    body.light-theme .bg-emerald-500\/10 { background-color: #d1fae5 !important; }
+    body.light-theme .border-emerald-500\/20 { border-color: #a7f3d0 !important; }
+    body.light-theme .text-rose-400 { color: #b91c1c !important; }
+    body.light-theme .bg-rose-500\/10 { background-color: #fee2e2 !important; }
+    body.light-theme .border-rose-500\/20 { border-color: #fecaca !important; }
+    body.light-theme .text-amber-400 { color: #b45309 !important; }
+    body.light-theme .bg-amber-500\/10 { background-color: #fef3c7 !important; }
+    body.light-theme .border-amber-500\/20 { border-color: #fde68a !important; }
+
+    /* Light Theme Scribe Violet Tag override */
+    body.light-theme .text-violet-300 { color: #7c3aed !important; }
+    body.light-theme .bg-violet-500\/15 { background-color: #f5f3ff !important; }
+    body.light-theme .border-violet-500\/20 { border-color: #ddd6fe !important; }
+
+    /* Light Theme Blue Tag overrides */
+    body.light-theme .text-blue-400 { color: #2563eb !important; }
+    body.light-theme .text-blue-300 { color: #1d4ed8 !important; }
+    body.light-theme .bg-blue-500\/15 { background-color: #eff6ff !important; }
+    body.light-theme .border-blue-500\/20 { border-color: #bfdbfe !important; }
+    body.light-theme .border-blue-500\/40 { border-color: #93c5fd !important; }
   </style>
 </head>
 <body class="text-slate-100 font-sans min-h-screen">
@@ -100,18 +233,21 @@
   <header class="flex items-center justify-between px-6 py-4 border-b border-slate-800/60 sticky top-0 z-30"
     style="background:rgba(11,15,25,0.9);backdrop-filter:blur(16px);">
     <div class="flex items-center gap-3">
-      <div class="w-10 h-10 bg-indigo-600/15 border border-indigo-500/30 rounded-xl flex items-center justify-center">
-        <i data-lucide="edit-3" class="w-5 h-5 text-indigo-400"></i>
+      <div class="w-10 h-10 bg-blue-600/15 border border-blue-500/30 rounded-xl flex items-center justify-center">
+        <i data-lucide="edit-3" class="w-5 h-5 text-blue-400"></i>
       </div>
       <div>
         <h1 class="text-xl font-black tracking-tight text-white flex items-center gap-2">
           Anulekh
-          <span class="text-[10px] bg-indigo-500/20 text-indigo-300 font-semibold px-2 py-0.5 rounded-full border border-indigo-500/30 uppercase tracking-wider">Admin Console</span>
+          <span class="text-[10px] bg-blue-500/20 text-blue-300 font-semibold px-2 py-0.5 rounded-full border border-blue-500/30 uppercase tracking-wider">Admin Console</span>
         </h1>
       </div>
     </div>
 
     <div class="flex items-center gap-4">
+      <button onclick="toggleTheme()" class="flex items-center justify-center text-slate-400 hover:text-white dark-toggle-btn bg-slate-900/60 border border-slate-800/80 w-10 h-10 rounded-xl transition-colors" title="Toggle Theme">
+        <i data-lucide="sun" class="w-4 h-4" id="theme-icon"></i>
+      </button>
       <div class="flex items-center gap-2 bg-slate-900/60 border border-slate-800/80 px-3 py-2 rounded-xl">
         <span class="relative flex h-2 w-2">
           <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -1020,6 +1156,34 @@
         if (!res.ok) throw new Error('Failed to delete ticket');
         await fetchData();
       } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    // ── THEME TOGGLE ──
+    document.addEventListener('DOMContentLoaded', () => {
+      const savedTheme = localStorage.getItem('admin-theme');
+      const body = document.body;
+      const themeIcon = document.getElementById('theme-icon');
+      if (savedTheme === 'light') {
+        body.classList.add('light-theme');
+        if (themeIcon) themeIcon.setAttribute('data-lucide', 'moon');
+        lucide.createIcons();
+      }
+    });
+
+    function toggleTheme() {
+      const body = document.body;
+      const themeIcon = document.getElementById('theme-icon');
+      
+      if (body.classList.contains('light-theme')) {
+        body.classList.remove('light-theme');
+        localStorage.setItem('admin-theme', 'dark');
+        themeIcon.setAttribute('data-lucide', 'sun');
+      } else {
+        body.classList.add('light-theme');
+        localStorage.setItem('admin-theme', 'light');
+        themeIcon.setAttribute('data-lucide', 'moon');
+      }
+      lucide.createIcons();
     }
   </script>
 </body>

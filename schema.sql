@@ -54,3 +54,17 @@ CREATE TABLE IF NOT EXISTS support_tickets (
     status TEXT DEFAULT 'pending',
     created_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS scribe_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER UNIQUE NOT NULL,
+    student_id TEXT NOT NULL,
+    scribe_id TEXT NOT NULL,
+    rating_punctuality INTEGER,
+    rating_communication INTEGER,
+    rating_speed INTEGER,
+    rating_behavior INTEGER,
+    rating_overall INTEGER,
+    remark TEXT,
+    created_at TEXT
+);
