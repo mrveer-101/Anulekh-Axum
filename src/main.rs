@@ -1,0 +1,63 @@
+use axum::{routing::{get, post}, Router};
+use tower_http::cors::{Any, CorsLayer};
+use std::sync::Arc;
+
+mod db;
+mod auth;
+mod query;
+mod admin;
+
+use std::sync::Mutex;
+use std::collections::HashMap;
+use std::time::Instant;
+
+pub struct AppState {
+    pub db: libsql::Connection,
+    pub otps: Mutex<HashMap<String, (String, String, Instant)>>,
+}
+
+#[tokio::main]
+async fn main() {
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt::init();
+
+    // Connect to Turso/SQLite
+    let conn = db::get_connection().await;
+
+    // Run schema migrations on startup (CREATE TABLE IF NOT EXISTS)
+    db::run_migrations(&conn).await;
+
+    let state = Arc::new(AppState {
+        db: conn,
+        otps: Mutex::new(HashMap::new()),
+    });
+
+    // CORS: allow all origins so APK + Web browser both connect
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    let app = Router::new()
+        .route("/",                           get(admin::index))
+        .route("/api/auth/signup",            post(auth::signup))
+        .route("/api/auth/signin",            post(auth::signin))
+        .route("/api/auth/send-otp",          post(auth::send_otp))
+        .route("/api/auth/verify-otp-signup", post(auth::verify_otp_signup))
+        .route("/api/auth/delete-account",     post(auth::delete_account))
+        .route("/api/query",                  post(query::database_query))
+        .route("/api/admin/users",            get(admin::get_users))
+        .route("/api/admin/requests",         get(admin::get_requests))
+        .route("/api/admin/verify-scribe",    post(admin::verify_scribe))
+        .route("/api/admin/delete-user",      post(admin::delete_user))
+        .layer(cors)
+        .with_state(state);
+
+    let port = std::env::var("PORT").unwrap_or("3000".to_string());
+    let addr = format!("0.0.0.0:{}", port);
+    
+    tracing::info!("🦀 Anulekh Axum server running on {}", addr);
+    
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}

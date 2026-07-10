@@ -1,0 +1,6 @@
+/target/
+/target_local/
+/local.db
+/local.db-journal
+.env
+.DS_Store

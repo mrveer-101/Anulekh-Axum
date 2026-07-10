@@ -1,0 +1,44 @@
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    full_name TEXT, phone TEXT, role TEXT, languages TEXT,
+    official_name TEXT, aadhar_number TEXT, education_level TEXT,
+    certification_proof TEXT, dob TEXT, emergency_phone TEXT,
+    verification_status TEXT DEFAULT 'unverified',
+    occupation TEXT, location TEXT, aadhar_image_proof TEXT,
+    urgent_calls TEXT, first_time TEXT,
+    disability_type TEXT, disability_certificate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS exam_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id TEXT NOT NULL, student_name TEXT, dob TEXT,
+    education_grade TEXT, phone TEXT, emergency_phone TEXT,
+    exam_type TEXT, exam_language TEXT, id_proof TEXT,
+    status TEXT DEFAULT 'pending', scribe_id TEXT,
+    created_at TEXT, subject TEXT, exam_date TEXT,
+    exam_venue TEXT, admit_card_proof TEXT
+);
+
+CREATE TABLE IF NOT EXISTS scribe_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL, scribe_id TEXT NOT NULL,
+    scribe_name TEXT, status TEXT DEFAULT 'pending', created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL, title TEXT NOT NULL,
+    message TEXT NOT NULL, is_read INTEGER DEFAULT 0, created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL, sender_id TEXT NOT NULL,
+    message TEXT NOT NULL, created_at TEXT
+);
