@@ -42,3 +42,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     request_id INTEGER NOT NULL, sender_id TEXT NOT NULL,
     message TEXT NOT NULL, created_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    issue_type TEXT NOT NULL,
+    description TEXT NOT NULL,
+    reference_image TEXT,
+    status TEXT DEFAULT 'pending',
+    created_at TEXT
+);

@@ -206,3 +206,153 @@ pub async fn delete_user(
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
+
+#[derive(Deserialize)]
+pub struct DeleteRequestPayload {
+    pub id: i64,
+}
+
+pub async fn delete_request(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<DeleteRequestPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    state.db
+        .execute("DELETE FROM exam_requests WHERE id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    state.db
+        .execute("DELETE FROM scribe_applications WHERE request_id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+#[derive(Deserialize)]
+pub struct ModifyRequestPayload {
+    pub id: i64,
+    pub subject: String,
+    pub exam_date: String,
+    pub exam_venue: String,
+    pub exam_language: String,
+    pub exam_type: String,
+}
+
+pub async fn modify_request(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ModifyRequestPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    state.db
+        .execute(
+            "UPDATE exam_requests SET subject = ?1, exam_date = ?2, exam_venue = ?3, exam_language = ?4, exam_type = ?5 WHERE id = ?6",
+            (payload.subject, payload.exam_date, payload.exam_venue, payload.exam_language, payload.exam_type, payload.id),
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+#[derive(Serialize)]
+pub struct SupportTicket {
+    pub id: i64,
+    pub user_id: String,
+    pub email: String,
+    pub phone: String,
+    pub issue_type: String,
+    pub description: String,
+    pub reference_image: Option<String>,
+    pub status: Option<String>,
+    pub created_at: Option<String>,
+}
+
+pub async fn get_tickets(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<SupportTicket>>, (axum::http::StatusCode, String)> {
+    let mut rows = state.db
+        .query(
+            "SELECT id, user_id, email, phone, issue_type, description, reference_image, status, created_at FROM support_tickets ORDER BY id DESC",
+            ()
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut tickets = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        tickets.push(SupportTicket {
+            id: row.get(0).unwrap(),
+            user_id: row.get(1).unwrap(),
+            email: row.get(2).unwrap(),
+            phone: row.get(3).unwrap(),
+            issue_type: row.get(4).unwrap(),
+            description: row.get(5).unwrap(),
+            reference_image: row.get::<Option<String>>(6).unwrap_or(None),
+            status: row.get::<Option<String>>(7).unwrap_or(None),
+            created_at: row.get::<Option<String>>(8).unwrap_or(None),
+        });
+    }
+
+    Ok(Json(tickets))
+}
+
+#[derive(Deserialize)]
+pub struct ResolveTicketPayload {
+    pub id: i64,
+}
+
+pub async fn resolve_ticket(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ResolveTicketPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    state.db
+        .execute("UPDATE support_tickets SET status = 'resolved' WHERE id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+#[derive(Deserialize)]
+pub struct DeleteTicketPayload {
+    pub id: i64,
+}
+
+pub async fn delete_ticket(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<DeleteTicketPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    state.db
+        .execute("DELETE FROM support_tickets WHERE id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+#[derive(Deserialize)]
+pub struct CreateTicketPayload {
+    pub user_id: String,
+    pub email: String,
+    pub phone: String,
+    pub issue_type: String,
+    pub description: String,
+    pub reference_image: Option<String>,
+}
+
+pub async fn create_ticket(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<CreateTicketPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    state.db
+        .execute(
+            "INSERT INTO support_tickets (user_id, email, phone, issue_type, description, reference_image, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)",
+            (payload.user_id, payload.email, payload.phone, payload.issue_type, payload.description, payload.reference_image, now),
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+

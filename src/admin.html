@@ -150,6 +150,10 @@
         <i data-lucide="file-text" class="w-4 h-4"></i> Request Verify
         <span class="ml-auto text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded-md" id="sidebar-req-count">—</span>
       </div>
+      <div class="nav-item" onclick="switchTab('tickets', this)">
+        <i data-lucide="help-circle" class="w-4 h-4"></i> Support Tickets
+        <span class="ml-auto text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded-md" id="sidebar-ticket-count">—</span>
+      </div>
     </aside>
 
     <!-- ── MAIN CONTENT ── -->
@@ -275,7 +279,71 @@
         </div>
       </div>
 
+      <!-- ════════════ TAB: SUPPORT TICKETS ════════════ -->
+      <div id="tab-tickets" class="tab-panel">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-2xl font-black text-white">Support Tickets</h2>
+            <p class="text-slate-400 text-sm mt-1">Issues raised by users. Review descriptions, attachments, and resolve them here.</p>
+          </div>
+          <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="ticket-count-badge">— Tickets</span>
+        </div>
+
+        <!-- Status filter -->
+        <div class="flex items-center gap-3 mb-5 flex-wrap">
+          <button onclick="filterTickets('all')" id="tf-all" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
+          <button onclick="filterTickets('pending')" id="tf-pending" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
+          <button onclick="filterTickets('resolved')" id="tf-resolved" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Resolved</button>
+        </div>
+
+        <div id="tickets-list" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="glass-card rounded-2xl p-5 animate-pulse h-40"></div>
+          <div class="glass-card rounded-2xl p-5 animate-pulse h-40"></div>
+        </div>
+      </div>
+
     </main>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       MODIFY REQUEST MODAL
+  ═══════════════════════════════════════════ -->
+  <div id="modify-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div class="modal-box">
+      <div class="flex items-center justify-between mb-6">
+        <h3 class="text-lg font-black text-white">Modify Scribe Exam Request</h3>
+        <button onclick="closeModifyModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors">
+          <i data-lucide="x" class="w-4 h-4 text-slate-400"></i>
+        </button>
+      </div>
+      <form id="modify-form" onsubmit="submitModifyRequest(event)" class="space-y-4">
+        <input type="hidden" id="mr-id" />
+        <div>
+          <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Subject</label>
+          <input type="text" id="mr-subject" required class="w-full bg-slate-900 border border-slate-700/60 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Exam Date</label>
+          <input type="text" id="mr-date" required class="w-full bg-slate-900 border border-slate-700/60 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Exam Venue</label>
+          <input type="text" id="mr-venue" required class="w-full bg-slate-900 border border-slate-700/60 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Language</label>
+          <input type="text" id="mr-language" required class="w-full bg-slate-900 border border-slate-700/60 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Exam Type</label>
+          <input type="text" id="mr-type" required class="w-full bg-slate-900 border border-slate-700/60 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div class="pt-2 flex gap-3">
+          <button type="button" onclick="closeModifyModal()" class="flex-1 text-xs font-bold py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:text-white transition-all">Cancel</button>
+          <button type="submit" class="flex-1 text-xs font-bold py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-all">Save Changes</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- ═══════════════════════════════════════════
@@ -298,7 +366,7 @@
   ═══════════════════════════════════════════ -->
   <script>
     lucide.createIcons();
-    let allUsers = [], allRequests = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all';
+    let allUsers = [], allRequests = [], allTickets = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all';
 
     window.onload = () => fetchData();
 
@@ -315,19 +383,22 @@
       const icon = document.getElementById('refresh-icon');
       if (icon) icon.classList.add('animate-spin');
       try {
-        const [usersRes, requestsRes] = await Promise.all([
+        const [usersRes, requestsRes, ticketsRes] = await Promise.all([
           fetch('/api/admin/users'),
-          fetch('/api/admin/requests')
+          fetch('/api/admin/requests'),
+          fetch('/api/admin/tickets')
         ]);
-        if (!usersRes.ok || !requestsRes.ok) throw new Error('API retrieval failed');
+        if (!usersRes.ok || !requestsRes.ok || !ticketsRes.ok) throw new Error('API retrieval failed');
         allUsers = await usersRes.json();
         allRequests = await requestsRes.json();
+        allTickets = await ticketsRes.json();
 
         updateSidebarCounts();
         renderOverview();
         renderUsers();
         renderProfiles();
         renderRequests();
+        renderTickets();
       } catch (err) {
         console.error(err);
         alert('Failed to load dashboard data: ' + err.message);
@@ -340,6 +411,7 @@
       document.getElementById('sidebar-user-count').textContent = allUsers.length;
       document.getElementById('sidebar-profile-count').textContent = allUsers.length;
       document.getElementById('sidebar-req-count').textContent = allRequests.length;
+      document.getElementById('sidebar-ticket-count').textContent = allTickets.length;
     }
 
     // ══════════════════════════════════
@@ -682,6 +754,16 @@
               <span class="text-xs text-slate-300">${req.exam_venue || 'Venue not specified'}</span>
             </div>
 
+            <!-- SUPER ADMIN CONTROLS: MODIFY / DELETE EXAM REQUEST -->
+            <div class="flex items-center justify-end gap-2 border-t border-slate-800/60 pt-3.5 mb-2 mt-1">
+              <button onclick='openModifyModal(${JSON.stringify(req).replace(/'/g, "&apos;")})' class="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-indigo-400 hover:text-indigo-300 hover:border-slate-600 transition-all flex items-center gap-1.5">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Modify
+              </button>
+              <button onclick="deleteRequest(${req.id})" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-rose-900/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900 hover:text-white transition-all flex items-center gap-1.5">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+              </button>
+            </div>
+
             <!-- Applications -->
             ${appCount > 0 ? `
               <div class="border-t border-slate-800/50 pt-3">
@@ -760,6 +842,182 @@
           body: JSON.stringify({ id: userId }),
         });
         if (!res.ok) throw new Error('Failed to delete user');
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    // ── SUPER ADMIN ACTIONS: EXAM REQUESTS ──
+    async function deleteRequest(reqId) {
+      if (!confirm('Are you sure you want to delete this exam request? This will also delete any applications associated with it.')) return;
+      try {
+        const res = await fetch('/api/admin/delete-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: reqId }),
+        });
+        if (!res.ok) throw new Error('Failed to delete request');
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    function openModifyModal(req) {
+      document.getElementById('mr-id').value = req.id;
+      document.getElementById('mr-subject').value = req.subject || '';
+      document.getElementById('mr-date').value = req.exam_date || '';
+      document.getElementById('mr-venue').value = req.exam_venue || '';
+      document.getElementById('mr-language').value = req.exam_language || '';
+      document.getElementById('mr-type').value = req.exam_type || '';
+      document.getElementById('modify-modal').style.display = 'flex';
+    }
+
+    function closeModifyModal() {
+      document.getElementById('modify-modal').style.display = 'none';
+    }
+
+    async function submitModifyRequest(e) {
+      e.preventDefault();
+      const payload = {
+        id: parseInt(document.getElementById('mr-id').value),
+        subject: document.getElementById('mr-subject').value,
+        exam_date: document.getElementById('mr-date').value,
+        exam_venue: document.getElementById('mr-venue').value,
+        exam_language: document.getElementById('mr-language').value,
+        exam_type: document.getElementById('mr-type').value,
+      };
+
+      try {
+        const res = await fetch('/api/admin/modify-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Failed to modify request');
+        closeModifyModal();
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    // ── SUPPORT TICKETS ──
+    function filterTickets(type) {
+      currentTicketFilter = type;
+      document.querySelectorAll('.ticket-filter-btn').forEach(b => {
+        b.className = 'ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors';
+      });
+      const active = document.getElementById('tf-' + type);
+      if (active) active.className = 'ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300';
+      renderTickets();
+    }
+
+    function renderTickets() {
+      const filtered = allTickets.filter(t => {
+        if (currentTicketFilter === 'pending') return t.status === 'pending';
+        if (currentTicketFilter === 'resolved') return t.status === 'resolved';
+        return true;
+      });
+
+      document.getElementById('ticket-count-badge').textContent = `${filtered.length} Tickets`;
+      const list = document.getElementById('tickets-list');
+
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="col-span-2 py-16 text-center text-slate-500 font-medium glass-card rounded-3xl">No tickets match this filter.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(t => {
+        const isResolved = t.status === 'resolved';
+        return `
+          <div class="glass-card rounded-2xl p-5 flex flex-col gap-4 glow-border transition-all">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="tag-badge bg-slate-900 border border-slate-800 text-slate-400">TICKET #${t.id}</span>
+                <span class="text-xs text-slate-500 ml-2">${t.created_at || ''}</span>
+              </div>
+              <span class="tag-badge ${isResolved ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'} border">
+                ${t.status || 'pending'}
+              </span>
+            </div>
+
+            <div>
+              <p class="text-xs text-indigo-400 font-bold uppercase tracking-wider mb-1">Issue Category: ${t.issue_type}</p>
+              <p class="text-sm font-semibold text-white leading-relaxed bg-slate-900/40 border border-slate-800/40 rounded-xl p-3.5">${t.description}</p>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-xs bg-slate-900/30 rounded-xl p-3">
+              <div>
+                <span class="text-[9px] text-slate-500 font-bold uppercase block">User ID</span>
+                <span class="text-slate-300 font-semibold truncate block">${t.user_id}</span>
+              </div>
+              <div>
+                <span class="text-[9px] text-slate-500 font-bold uppercase block">Email</span>
+                <span class="text-slate-300 font-semibold truncate block">${t.email}</span>
+              </div>
+              <div>
+                <span class="text-[9px] text-slate-500 font-bold uppercase block">Phone</span>
+                <span class="text-slate-300 font-semibold truncate block">${t.phone}</span>
+              </div>
+            </div>
+
+            ${t.reference_image ? `
+              <div class="border-t border-slate-800/50 pt-3">
+                <span class="text-[9px] text-slate-500 font-bold uppercase block mb-2">Attachment</span>
+                <button onclick="viewAttachment('${t.reference_image.replace(/'/g, "\\'")}')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-indigo-400 hover:text-indigo-300 hover:border-slate-600 transition-all flex items-center gap-1.5">
+                  <i data-lucide="image" class="w-3.5 h-3.5"></i> View Image
+                </button>
+              </div>
+            ` : ''}
+
+            <!-- Action buttons -->
+            <div class="flex items-center gap-2 pt-3 border-t border-slate-800/50">
+              ${!isResolved ? `
+                <button onclick="resolveTicket(${t.id})" class="flex-1 text-xs font-bold py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-all flex items-center justify-center gap-1.5">
+                  <i data-lucide="check" class="w-3.5 h-3.5"></i> Resolve
+                </button>
+              ` : `
+                <div class="flex-1 text-xs font-bold py-2 rounded-xl bg-emerald-500/10 text-emerald-400 text-center border border-emerald-500/20">✓ Resolved</div>
+              `}
+              <button onclick="deleteTicket(${t.id})" class="flex-1 text-xs font-bold py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900 border border-rose-900/30 text-rose-300 hover:text-white transition-all flex items-center justify-center gap-1.5">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function viewAttachment(imgData) {
+      document.getElementById('modal-title').textContent = "Ticket Attachment";
+      document.getElementById('modal-content').innerHTML = `
+        <div class="flex justify-center p-4">
+          <img src="${imgData}" class="max-w-full max-h-[60vh] rounded-xl border border-slate-700" alt="Support Attachment" />
+        </div>
+      `;
+      document.getElementById('detail-modal').classList.add('open');
+      lucide.createIcons();
+    }
+
+    async function resolveTicket(ticketId) {
+      if (!confirm('Mark this support ticket as Resolved?')) return;
+      try {
+        const res = await fetch('/api/admin/resolve-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: ticketId }),
+        });
+        if (!res.ok) throw new Error('Failed to resolve ticket');
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    async function deleteTicket(ticketId) {
+      if (!confirm('Permanently delete this support ticket?')) return;
+      try {
+        const res = await fetch('/api/admin/delete-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: ticketId }),
+        });
+        if (!res.ok) throw new Error('Failed to delete ticket');
         await fetchData();
       } catch (err) { alert('Action failed: ' + err.message); }
     }

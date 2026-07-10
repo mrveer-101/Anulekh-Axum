@@ -50,6 +50,12 @@ async fn main() {
         .route("/api/admin/requests",         get(admin::get_requests))
         .route("/api/admin/verify-scribe",    post(admin::verify_scribe))
         .route("/api/admin/delete-user",      post(admin::delete_user))
+        .route("/api/admin/delete-request",   post(admin::delete_request))
+        .route("/api/admin/modify-request",   post(admin::modify_request))
+        .route("/api/admin/tickets",          get(admin::get_tickets))
+        .route("/api/admin/resolve-ticket",   post(admin::resolve_ticket))
+        .route("/api/admin/delete-ticket",    post(admin::delete_ticket))
+        .route("/api/support/create",          post(admin::create_ticket))
         .layer(cors)
         .with_state(state);
 
