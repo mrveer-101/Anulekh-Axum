@@ -22,6 +22,7 @@ pub struct AdminUser {
     pub disability_certificate: Option<String>,
     pub aadhar_image_proof: Option<String>,
     pub certification_proof: Option<String>,
+    pub availability_slots: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -65,7 +66,7 @@ pub async fn get_users(
 ) -> Result<Json<Vec<AdminUser>>, (axum::http::StatusCode, String)> {
     let mut rows = state.db
         .query(
-            "SELECT u.id, u.email, p.full_name, p.phone, p.dob, p.aadhar_number, p.verification_status, p.role, p.emergency_phone, p.education_level, p.occupation, p.location, p.disability_type, p.disability_certificate, p.aadhar_image_proof, p.certification_proof 
+            "SELECT u.id, u.email, p.full_name, p.phone, p.dob, p.aadhar_number, p.verification_status, p.role, p.emergency_phone, p.education_level, p.occupation, p.location, p.disability_type, p.disability_certificate, p.aadhar_image_proof, p.certification_proof, p.availability_slots
              FROM users u LEFT JOIN profiles p ON u.id = p.id",
             ()
         )
@@ -91,6 +92,7 @@ pub async fn get_users(
             disability_certificate: row.get::<Option<String>>(13).unwrap_or(None),
             aadhar_image_proof: row.get::<Option<String>>(14).unwrap_or(None),
             certification_proof: row.get::<Option<String>>(15).unwrap_or(None),
+            availability_slots: row.get::<Option<String>>(16).unwrap_or(None),
         });
     }
 

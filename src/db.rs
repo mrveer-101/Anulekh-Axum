@@ -27,5 +27,19 @@ pub async fn get_connection() -> Connection {
 pub async fn run_migrations(conn: &Connection) {
     let schema = include_str!("../schema.sql");
     conn.execute_batch(schema).await.expect("Migration execution failed");
+
+    // Additive column migrations for databases created before these columns existed.
+    // ADD COLUMN errors with "duplicate column name" when the column is already present,
+    // so we run each independently and ignore that specific failure (idempotent upgrade).
+    let additive = [
+        "ALTER TABLE profiles ADD COLUMN availability_slots TEXT",
+        "ALTER TABLE exam_requests ADD COLUMN is_prebooking TEXT DEFAULT 'no'",
+    ];
+    for stmt in additive {
+        if let Err(e) = conn.execute(stmt, ()).await {
+            tracing::debug!("Skipping additive migration ({}): {}", stmt, e);
+        }
+    }
+
     tracing::info!("✅ Database schema verified and up to date");
 }

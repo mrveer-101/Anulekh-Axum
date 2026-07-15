@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     verification_status TEXT DEFAULT 'unverified',
     occupation TEXT, location TEXT, aadhar_image_proof TEXT,
     urgent_calls TEXT, first_time TEXT,
-    disability_type TEXT, disability_certificate TEXT
+    disability_type TEXT, disability_certificate TEXT,
+    availability_slots TEXT
 );
 
 CREATE TABLE IF NOT EXISTS exam_requests (
@@ -22,7 +23,8 @@ CREATE TABLE IF NOT EXISTS exam_requests (
     exam_type TEXT, exam_language TEXT, id_proof TEXT,
     status TEXT DEFAULT 'pending', scribe_id TEXT,
     created_at TEXT, subject TEXT, exam_date TEXT,
-    exam_venue TEXT, admit_card_proof TEXT
+    exam_venue TEXT, admit_card_proof TEXT,
+    is_prebooking TEXT DEFAULT 'no'
 );
 
 CREATE TABLE IF NOT EXISTS scribe_applications (
