@@ -6,6 +6,7 @@ mod db;
 mod auth;
 mod query;
 mod admin;
+mod ai;
 
 use std::sync::Mutex;
 use std::collections::HashMap;
@@ -56,6 +57,7 @@ async fn main() {
         .route("/api/admin/resolve-ticket",   post(admin::resolve_ticket))
         .route("/api/admin/delete-ticket",    post(admin::delete_ticket))
         .route("/api/support/create",          post(admin::create_ticket))
+        .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .layer(cors)
         .with_state(state);
 

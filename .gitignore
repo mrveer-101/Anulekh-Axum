@@ -2,5 +2,5 @@
 /target_local/
 /local.db
 /local.db-journal
-.env
+# .env
 .DS_Store
