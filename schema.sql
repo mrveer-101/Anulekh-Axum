@@ -70,3 +70,12 @@ CREATE TABLE IF NOT EXISTS scribe_reviews (
     remark TEXT,
     created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS student_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER UNIQUE NOT NULL,
+    student_id TEXT NOT NULL,
+    scribe_id TEXT NOT NULL,
+    rating_overall INTEGER NOT NULL,
+    remark TEXT,
+    created_at TEXT
+);
