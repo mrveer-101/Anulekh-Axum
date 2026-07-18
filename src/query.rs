@@ -18,6 +18,7 @@ pub struct QueryFilter {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QueryPayload {
     pub table: String,
     pub action: String,           // "select" | "insert" | "update"
