@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS exam_requests (
     status TEXT DEFAULT 'pending', scribe_id TEXT,
     created_at TEXT, subject TEXT, exam_date TEXT,
     exam_venue TEXT, admit_card_proof TEXT,
-    is_prebooking TEXT DEFAULT 'no'
+    is_prebooking TEXT DEFAULT 'no',
+    is_emergency TEXT DEFAULT 'no',
+    private_scribe_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS scribe_applications (
