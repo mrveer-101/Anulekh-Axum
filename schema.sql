@@ -81,3 +81,18 @@ CREATE TABLE IF NOT EXISTS student_reviews (
     remark TEXT,
     created_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS assignment_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id TEXT NOT NULL,
+    student_name TEXT,
+    subject TEXT,
+    assignment_title TEXT,
+    description TEXT,
+    deadline TEXT,
+    academic_level TEXT,
+    status TEXT DEFAULT 'pending',
+    scribe_id TEXT,
+    created_at TEXT
+);
+

@@ -8,6 +8,7 @@ const ALLOWED_TABLES: &[&str] = &[
     "users", "profiles", "exam_requests",
     "scribe_applications", "notifications", "chat_messages",
     "support_tickets", "scribe_reviews", "student_reviews",
+    "assignment_requests",
 ];
 
 #[derive(Deserialize)]
