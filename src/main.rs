@@ -46,6 +46,8 @@ async fn main() {
         .route("/api/auth/send-otp",          post(auth::send_otp))
         .route("/api/auth/verify-otp-signup", post(auth::verify_otp_signup))
         .route("/api/auth/delete-account",     post(auth::delete_account))
+        .route("/api/auth/forgot-password",    post(auth::forgot_password))
+        .route("/api/auth/reset-password",     post(auth::reset_password))
         .route("/api/query",                  post(query::database_query))
         .route("/api/admin/users",            get(admin::get_users))
         .route("/api/admin/requests",         get(admin::get_requests))

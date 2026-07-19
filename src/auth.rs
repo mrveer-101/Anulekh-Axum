@@ -307,3 +307,84 @@ pub async fn delete_account(
     Ok(Json(serde_json::json!({ "success": true, "message": "Account deleted successfully from SQLite database" })))
 }
 
+#[derive(Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct ResetPasswordRequest {
+    pub email: String,
+    pub otp: String,
+    pub new_password: String,
+}
+
+pub async fn forgot_password(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ForgotPasswordRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let email = payload.email.trim().to_string();
+
+    // Verify if user exists
+    let mut rows = state.db
+        .query("SELECT id FROM users WHERE email = ?1", [email.clone()])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if rows.next().await.unwrap_or(None).is_none() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "No account registered with this email.".to_string()));
+    }
+
+    // Generate random 6-digit OTP
+    let email_otp_val = (Uuid::new_v4().as_u128() % 900000 + 100000).to_string();
+
+    // Store in state.otps Map
+    {
+        let mut otps = state.otps.lock().unwrap();
+        otps.insert(
+            email.clone(),
+            (email_otp_val.clone(), "".to_string(), std::time::Instant::now() + std::time::Duration::from_secs(300))
+        );
+    }
+
+    // Send email
+    send_smtp_email(&email, &email_otp_val).await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(Json(serde_json::json!({ "success": true, "message": "Verification OTP sent to your email." })))
+}
+
+pub async fn reset_password(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ResetPasswordRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let email = payload.email.trim().to_string();
+    let otp = payload.otp.trim().to_string();
+
+    // Verify OTP
+    {
+        let mut otps = state.otps.lock().unwrap();
+        if let Some((stored_email_otp, _, expires_at)) = otps.get(&email) {
+            if std::time::Instant::now() > *expires_at {
+                return Err((axum::http::StatusCode::BAD_REQUEST, "OTP has expired.".to_string()));
+            }
+            if stored_email_otp != &otp {
+                return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid email verification code.".to_string()));
+            }
+        } else {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "Verification code not found or expired.".to_string()));
+        }
+        // Remove after successful verification
+        otps.remove(&email);
+    }
+
+    // Update password in users table
+    state.db
+        .execute("UPDATE users SET password = ?1 WHERE email = ?2", [payload.new_password, email])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true, "message": "Password reset successfully. Please login with your new password." })))
+}
+
+
