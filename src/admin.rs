@@ -44,6 +44,7 @@ pub struct AdminRequest {
     pub id_proof: Option<String>,
     pub admit_card_proof: Option<String>,
     pub created_at: Option<String>,
+    pub r#type: Option<String>,
     pub applications: Vec<AdminApplication>,
 }
 
@@ -55,6 +56,7 @@ pub struct AdminApplication {
     pub scribe_name: Option<String>,
     pub status: Option<String>,
     pub created_at: Option<String>,
+    pub r#type: Option<String>,
 }
 
 pub async fn index() -> Html<&'static str> {
@@ -132,13 +134,48 @@ pub async fn get_requests(
             id_proof: row.get::<Option<String>>(14).unwrap_or(None),
             admit_card_proof: row.get::<Option<String>>(15).unwrap_or(None),
             created_at: row.get::<Option<String>>(16).unwrap_or(None),
+            r#type: Some("exam".to_string()),
+            applications: Vec::new(),
+        });
+    }
+
+    // Query assignments
+    let mut assign_rows = state.db
+        .query(
+            "SELECT id, student_id, student_name, subject, assignment_title, description, \
+             deadline, academic_level, status, scribe_id, created_at FROM assignment_requests",
+            ()
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    while let Some(row) = assign_rows.next().await.map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        requests.push(AdminRequest {
+            id: row.get(0).unwrap(),
+            student_id: row.get(1).unwrap(),
+            student_name: row.get::<Option<String>>(2).unwrap(),
+            exam_type: row.get::<Option<String>>(7).unwrap_or(Some("School".to_string())), // academic_level
+            exam_language: Some("Written".to_string()),
+            status: row.get::<Option<String>>(8).unwrap(), // status
+            scribe_id: row.get::<Option<String>>(9).unwrap(), // scribe_id
+            subject: row.get::<Option<String>>(3).unwrap(), // subject
+            exam_date: row.get::<Option<String>>(6).unwrap(), // deadline
+            exam_venue: row.get::<Option<String>>(5).unwrap_or(Some("".to_string())), // description
+            dob: None,
+            education_grade: row.get::<Option<String>>(4).unwrap_or(Some("".to_string())), // assignment_title
+            phone: None,
+            emergency_phone: None,
+            id_proof: None,
+            admit_card_proof: None,
+            created_at: row.get::<Option<String>>(10).unwrap_or(None),
+            r#type: Some("assignment".to_string()),
             applications: Vec::new(),
         });
     }
 
     let mut app_rows = state.db
         .query(
-            "SELECT id, request_id, scribe_id, scribe_name, status, created_at FROM scribe_applications",
+            "SELECT id, request_id, scribe_id, scribe_name, status, created_at, type FROM scribe_applications",
             ()
         )
         .await
@@ -153,13 +190,15 @@ pub async fn get_requests(
             scribe_name: row.get::<Option<String>>(3).unwrap(),
             status: row.get::<Option<String>>(4).unwrap(),
             created_at: row.get::<Option<String>>(5).unwrap(),
+            r#type: row.get::<Option<String>>(6).unwrap_or(Some("exam".to_string())),
         });
     }
 
     for req in &mut requests {
+        let req_type = req.r#type.as_deref().unwrap_or("exam");
         req.applications = applications
             .iter()
-            .filter(|app| app.request_id == req.id)
+            .filter(|app| app.request_id == req.id && app.r#type.as_deref().unwrap_or("exam") == req_type)
             .cloned()
             .collect();
     }
@@ -212,21 +251,42 @@ pub async fn delete_user(
 #[derive(Deserialize)]
 pub struct DeleteRequestPayload {
     pub id: i64,
+    pub r#type: Option<String>,
 }
 
 pub async fn delete_request(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<DeleteRequestPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
-    state.db
-        .execute("DELETE FROM exam_requests WHERE id = ?1", [payload.id])
-        .await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let req_type = payload.r#type.as_deref().unwrap_or("exam");
+    
+    if req_type == "assignment" {
+        state.db
+            .execute("DELETE FROM assignment_requests WHERE id = ?1", [payload.id])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    state.db
-        .execute("DELETE FROM scribe_applications WHERE request_id = ?1", [payload.id])
-        .await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        state.db
+            .execute(
+                "DELETE FROM scribe_applications WHERE request_id = ?1 AND type = 'assignment'",
+                [payload.id],
+            )
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    } else {
+        state.db
+            .execute("DELETE FROM exam_requests WHERE id = ?1", [payload.id])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        state.db
+            .execute(
+                "DELETE FROM scribe_applications WHERE request_id = ?1 AND (type = 'exam' OR type IS NULL)",
+                [payload.id],
+            )
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
 
     Ok(Json(serde_json::json!({ "success": true })))
 }

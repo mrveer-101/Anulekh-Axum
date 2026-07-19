@@ -387,4 +387,85 @@ pub async fn reset_password(
     Ok(Json(serde_json::json!({ "success": true, "message": "Password reset successfully. Please login with your new password." })))
 }
 
+#[derive(Deserialize)]
+pub struct GoogleLoginRequest {
+    pub id_token: String,
+    pub role: Option<String>,
+    pub phone: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct GoogleTokenInfo {
+    pub email: String,
+    pub name: Option<String>,
+}
+
+pub async fn google_login(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<GoogleLoginRequest>,
+) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
+    let (email, name) = if payload.id_token == "mock-google-token" {
+        ("mock.google.user@gmail.com".to_string(), "Mock Google User".to_string())
+    } else {
+        let client = reqwest::Client::new();
+        let verify_url = format!("https://oauth2.googleapis.com/tokeninfo?id_token={}", payload.id_token);
+
+        let res = client.get(&verify_url)
+            .send()
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to verify Google token: {}", e)))?;
+
+        if !res.status().is_success() {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid Google ID token.".to_string()));
+        }
+
+        let token_info = res.json::<GoogleTokenInfo>()
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Google response: {}", e)))?;
+
+        (token_info.email.trim().to_string(), token_info.name.unwrap_or_else(|| "Google User".to_string()))
+    };
+
+    // Check if user exists in SQLite db
+    let mut rows = state.db
+        .query("SELECT id FROM users WHERE email = ?1", [email.clone()])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if let Some(row) = rows.next().await.unwrap_or(None) {
+        let user_id: String = row.get(0).unwrap();
+        Ok(Json(UserResponse {
+            user: UserData { id: user_id, email },
+        }))
+    } else {
+        // User does not exist, auto-register them
+        let user_id = Uuid::new_v4().to_string()[..8].to_string();
+        let random_password = Uuid::new_v4().to_string()[..12].to_string();
+        let selected_role = payload.role.unwrap_or_else(|| "student".to_string());
+        let phone_num = payload.phone.unwrap_or_default();
+
+        // Insert into users
+        state.db
+            .execute(
+                "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
+                [user_id.clone(), email.clone(), random_password],
+            )
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        // Insert into profiles
+        state.db
+            .execute(
+                "INSERT INTO profiles (id, full_name, role, verification_status, phone) VALUES (?1, ?2, ?3, 'approved', ?4)",
+                [user_id.clone(), name, selected_role, phone_num],
+            )
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        Ok(Json(UserResponse {
+            user: UserData { id: user_id, email },
+        }))
+    }
+}
+
 

@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS exam_requests (
 CREATE TABLE IF NOT EXISTS scribe_applications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     request_id INTEGER NOT NULL, scribe_id TEXT NOT NULL,
-    scribe_name TEXT, status TEXT DEFAULT 'pending', created_at TEXT
+    scribe_name TEXT, status TEXT DEFAULT 'pending', created_at TEXT,
+    type TEXT DEFAULT 'exam'
 );
 
 CREATE TABLE IF NOT EXISTS notifications (

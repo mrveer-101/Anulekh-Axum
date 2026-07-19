@@ -424,12 +424,18 @@
 
       <!-- ════════════ TAB: EXAM REQUESTS ════════════ -->
       <div id="tab-requests" class="tab-panel">
-        <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center justify-between mb-4">
           <div>
-            <h2 class="text-2xl font-black text-white">Exam Requests</h2>
-            <p class="text-slate-400 text-sm mt-1">Every exam-scribe request created by students, live from the database.</p>
+            <h2 class="text-2xl font-black text-white">Student Requests</h2>
+            <p class="text-slate-400 text-sm mt-1">Every exam/assignment request created by students, live from the database.</p>
           </div>
           <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="req-count-badge">— Requests</span>
+        </div>
+
+        <!-- Request Type Switcher -->
+        <div class="flex items-center gap-4 mb-4 border-b border-slate-800 pb-2">
+          <button onclick="switchReqType('exam')" id="rt-exam" class="req-type-btn text-sm font-bold pb-2 border-b-2 border-indigo-500 text-white">Exams</button>
+          <button onclick="switchReqType('assignment')" id="rt-assignment" class="req-type-btn text-sm font-bold pb-2 border-b-2 border-transparent text-slate-400 hover:text-white transition-colors">Assignments</button>
         </div>
 
         <!-- Status filter -->
@@ -532,7 +538,7 @@
   ═══════════════════════════════════════════ -->
   <script>
     lucide.createIcons();
-    let allUsers = [], allRequests = [], allTickets = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all';
+    let allUsers = [], allRequests = [], allTickets = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all', currentReqTypeFilter = 'exam';
 
     window.onload = () => fetchData();
 
@@ -852,8 +858,20 @@
       renderRequests();
     }
 
+    function switchReqType(type) {
+      currentReqTypeFilter = type;
+      document.querySelectorAll('.req-type-btn').forEach(b => {
+        b.className = 'req-type-btn text-sm font-bold pb-2 border-b-2 border-transparent text-slate-400 hover:text-white transition-colors';
+      });
+      const active = document.getElementById('rt-' + type);
+      if (active) active.className = 'req-type-btn text-sm font-bold pb-2 border-b-2 border-indigo-500 text-white';
+      renderRequests();
+    }
+
     function renderRequests() {
       const filtered = allRequests.filter(r => {
+        const matchesType = (r.type || 'exam') === currentReqTypeFilter;
+        if (!matchesType) return false;
         if (currentReqFilter === 'pending') return r.status === 'pending';
         if (currentReqFilter === 'matched') return r.status === 'matched';
         return true;
@@ -869,21 +887,62 @@
 
       list.innerHTML = filtered.map((req, idx) => {
         const appCount = req.applications?.length || 0;
+        const isAssign = currentReqTypeFilter === 'assignment';
 
         const summary = `
-          <div class="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/20 flex items-center justify-center shrink-0">
-            <i data-lucide="file-text" class="w-4 h-4 text-purple-400"></i>
+          <div class="w-9 h-9 rounded-xl ${isAssign ? 'bg-indigo-500/15 border border-indigo-500/20' : 'bg-purple-500/15 border border-purple-500/20'} flex items-center justify-center shrink-0">
+            <i data-lucide="file-text" class="w-4 h-4 ${isAssign ? 'text-indigo-400' : 'text-purple-400'}"></i>
           </div>
           <div class="flex-1 min-w-0">
-            <p class="text-[10px] text-purple-400 font-bold uppercase tracking-wider">${req.exam_type || 'EXAM'} · ID #${req.id}</p>
+            <p class="text-[10px] ${isAssign ? 'text-indigo-400' : 'text-purple-400'} font-bold uppercase tracking-wider">${isAssign ? 'ASSIGNMENT' : (req.exam_type || 'EXAM')} · ID #${req.id}</p>
             <h3 class="text-sm font-black text-white truncate">${req.subject || 'Subject N/A'}</h3>
           </div>
           <span class="hidden sm:inline text-xs text-slate-500">${req.student_name || 'Unknown'}</span>
           ${statusPill(req.status)}
         `;
 
-        const body = `
-          <!-- Data grid -->
+        const body = isAssign ? `
+          <!-- Data grid (Assignment) -->
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-900/40 rounded-xl p-3 mb-4 text-xs">
+            ${reqField('Student', req.student_name)}
+            ${reqField('Deadline', req.exam_date)}
+            ${reqField('Academic Level', req.exam_type)}
+            ${reqField('Assignment Title', req.education_grade)}
+            ${reqField('Writer ID', req.scribe_id || 'Unassigned')}
+          </div>
+
+          <!-- Description -->
+          <div class="flex items-start gap-2 mb-4 px-1">
+            <i data-lucide="info" class="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5"></i>
+            <span class="text-xs text-slate-300">${req.exam_venue || 'No instructions provided.'}</span>
+          </div>
+
+          <!-- SUPER ADMIN CONTROLS: DELETE REQUEST -->
+          <div class="flex items-center justify-end gap-2 border-t border-slate-800/60 pt-3.5 mb-2 mt-1">
+            <button onclick="deleteRequest(${req.id}, 'assignment')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-rose-900/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900 hover:text-white transition-all flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+            </button>
+          </div>
+
+          <!-- Applications -->
+          ${appCount > 0 ? `
+            <div class="border-t border-slate-800/50 pt-3">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">${appCount} Writer Application(s)</p>
+              <div class="flex flex-col gap-1.5">
+                ${req.applications.map(a => `
+                  <div class="flex items-center justify-between bg-slate-900/50 px-3 py-2 rounded-xl">
+                    <div>
+                      <span class="text-xs font-bold text-white">${a.scribe_name || 'Writer'}</span>
+                      <span class="text-[10px] text-slate-500 ml-2">ID: ${a.scribe_id}</span>
+                    </div>
+                    ${statusPill(a.status)}
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : `<p class="text-xs text-slate-600 border-t border-slate-800/50 pt-3">No applications yet.</p>`}
+        ` : `
+          <!-- Data grid (Exam) -->
           <div class="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-900/40 rounded-xl p-3 mb-4 text-xs">
             ${reqField('Student', req.student_name)}
             ${reqField('Date', req.exam_date)}
@@ -906,7 +965,7 @@
             <button onclick='openModifyModal(${JSON.stringify(req).replace(/'/g, "&apos;")})' class="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-indigo-400 hover:text-indigo-300 hover:border-slate-600 transition-all flex items-center gap-1.5">
               <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Modify
             </button>
-            <button onclick="deleteRequest(${req.id})" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-rose-900/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900 hover:text-white transition-all flex items-center gap-1.5">
+            <button onclick="deleteRequest(${req.id}, 'exam')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-rose-900/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900 hover:text-white transition-all flex items-center gap-1.5">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
             </button>
           </div>
@@ -996,13 +1055,13 @@
     }
 
     // ── SUPER ADMIN ACTIONS: EXAM REQUESTS ──
-    async function deleteRequest(reqId) {
-      if (!confirm('Are you sure you want to delete this exam request? This will also delete any applications associated with it.')) return;
+    async function deleteRequest(reqId, type = 'exam') {
+      if (!confirm(`Are you sure you want to delete this ${type} request? This will also delete any applications associated with it.`)) return;
       try {
         const res = await fetch('/api/admin/delete-request', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: reqId }),
+          body: JSON.stringify({ id: reqId, type: type }),
         });
         if (!res.ok) throw new Error('Failed to delete request');
         await fetchData();
