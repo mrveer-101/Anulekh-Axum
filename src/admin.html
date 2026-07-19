@@ -334,6 +334,10 @@
         <i data-lucide="help-circle" class="w-4 h-4"></i> Support Tickets
         <span class="ml-auto text-[10px] sidebar-count-badge px-1.5 py-0.5 rounded-md" id="sidebar-ticket-count">—</span>
       </div>
+      <div class="nav-item" onclick="switchTab('applications', this)">
+        <i data-lucide="award" class="w-4 h-4"></i> Applications
+        <span class="ml-auto text-[10px] sidebar-count-badge px-1.5 py-0.5 rounded-md" id="sidebar-app-count">—</span>
+      </div>
     </aside>
 
     <!-- ── MAIN CONTENT ── -->
@@ -474,6 +478,30 @@
         </div>
       </div>
 
+      <!-- ════════════ TAB: APPLICATIONS ════════════ -->
+      <div id="tab-applications" class="tab-panel">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-2xl font-black text-white">Scribe Applications</h2>
+            <p class="text-slate-400 text-sm mt-1">Applications submitted by scribes and writers to exams and assignments.</p>
+          </div>
+          <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="app-count-badge">— Applications</span>
+        </div>
+
+        <!-- Filter row -->
+        <div class="flex items-center gap-3 mb-5 flex-wrap">
+          <button onclick="filterApps('all')" id="af-all" class="app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
+          <button onclick="filterApps('accepted')" id="af-accepted" class="app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Accepted</button>
+          <button onclick="filterApps('pending')" id="af-pending" class="app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
+          <button onclick="filterApps('rejected')" id="af-rejected" class="app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Rejected</button>
+        </div>
+
+        <div id="applications-list" class="row-list">
+          <div class="glass-card rounded-2xl p-5 animate-pulse h-16"></div>
+          <div class="glass-card rounded-2xl p-5 animate-pulse h-16"></div>
+        </div>
+      </div>
+
     </main>
   </div>
 
@@ -538,7 +566,7 @@
   ═══════════════════════════════════════════ -->
   <script>
     lucide.createIcons();
-    let allUsers = [], allRequests = [], allTickets = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all', currentReqTypeFilter = 'exam';
+    let allUsers = [], allRequests = [], allTickets = [], allApps = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all', currentReqTypeFilter = 'exam', currentAppFilter = 'all';
 
     window.onload = () => fetchData();
 
@@ -546,6 +574,7 @@
     const TAB_LABELS = {
       overview: 'Overview', users: 'Users', profiles: 'Profile Verify',
       requests: 'Exam Requests', tickets: 'Support Tickets',
+      applications: 'Applications'
     };
 
     function switchTab(tabName, el) {
@@ -581,15 +610,17 @@
       const icon = document.getElementById('refresh-icon');
       if (icon) icon.classList.add('animate-spin');
       try {
-        const [usersRes, requestsRes, ticketsRes] = await Promise.all([
+        const [usersRes, requestsRes, ticketsRes, appsRes] = await Promise.all([
           fetch('/api/admin/users'),
           fetch('/api/admin/requests'),
-          fetch('/api/admin/tickets')
+          fetch('/api/admin/tickets'),
+          fetch('/api/admin/applications')
         ]);
-        if (!usersRes.ok || !requestsRes.ok || !ticketsRes.ok) throw new Error('API retrieval failed');
+        if (!usersRes.ok || !requestsRes.ok || !ticketsRes.ok || !appsRes.ok) throw new Error('API retrieval failed');
         allUsers = await usersRes.json();
         allRequests = await requestsRes.json();
         allTickets = await ticketsRes.json();
+        allApps = await appsRes.json();
 
         updateSidebarCounts();
         renderOverview();
@@ -597,6 +628,7 @@
         renderProfiles();
         renderRequests();
         renderTickets();
+        renderApplications();
       } catch (err) {
         console.error(err);
         alert('Failed to load dashboard data: ' + err.message);
@@ -610,6 +642,7 @@
       document.getElementById('sidebar-profile-count').textContent = allUsers.length;
       document.getElementById('sidebar-req-count').textContent = allRequests.length;
       document.getElementById('sidebar-ticket-count').textContent = allTickets.length;
+      document.getElementById('sidebar-app-count').textContent = allApps.length;
     }
 
     // ══════════════════════════════════
@@ -1230,6 +1263,82 @@
           body: JSON.stringify({ id: ticketId }),
         });
         if (!res.ok) throw new Error('Failed to delete ticket');
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    // ── APPLICATIONS TAB ──
+    function filterApps(type) {
+      currentAppFilter = type;
+      document.querySelectorAll('.app-filter-btn').forEach(b => {
+        b.className = 'app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors';
+      });
+      const active = document.getElementById('af-' + type);
+      if (active) active.className = 'app-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300';
+      renderApplications();
+    }
+
+    function renderApplications() {
+      const filtered = allApps.filter(a => {
+        if (currentAppFilter === 'accepted') return a.status === 'accepted';
+        if (currentAppFilter === 'pending') return a.status === 'pending';
+        if (currentAppFilter === 'rejected') return a.status === 'rejected';
+        return true;
+      });
+
+      document.getElementById('app-count-badge').textContent = `${filtered.length} Applications`;
+      const list = document.getElementById('applications-list');
+
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="py-16 text-center text-slate-500 font-medium glass-card rounded-3xl">No applications match this filter.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map((app, idx) => {
+        const isAssign = app.type === 'assignment';
+        const summary = `
+          <div class="w-9 h-9 rounded-xl ${isAssign ? 'bg-indigo-500/15 border border-indigo-500/20' : 'bg-purple-500/15 border border-purple-500/20'} flex items-center justify-center shrink-0">
+            <i data-lucide="award" class="w-4 h-4 ${isAssign ? 'text-indigo-400' : 'text-purple-400'}"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-[10px] ${isAssign ? 'text-indigo-400' : 'text-purple-400'} font-bold uppercase tracking-wider">Application #${app.id} · ${isAssign ? 'Assignment' : 'Exam'} Request #${app.request_id}</p>
+            <h3 class="text-sm font-black text-white truncate">${app.scribe_name || 'Anonymous Scribe'}</h3>
+          </div>
+          <span class="hidden sm:inline text-xs text-slate-500 mr-2">${app.request_subject || 'No Subject'}</span>
+          ${statusPill(app.status)}
+        `;
+
+        const body = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-900/40 rounded-xl p-3.5 mb-4 text-xs">
+            ${reqField('Scribe Name', app.scribe_name)}
+            ${reqField('Scribe ID', app.scribe_id)}
+            ${reqField('Request Type', isAssign ? 'Assignment' : 'Exam')}
+            ${reqField('Request ID', app.request_id)}
+            ${reqField('Request Subject', app.request_subject)}
+            ${reqField('Student Name', app.student_name)}
+            ${reqField('Status', app.status)}
+            ${reqField('Applied At', app.created_at)}
+          </div>
+          <div class="flex items-center justify-end gap-2 border-t border-slate-800/60 pt-3.5">
+            <button onclick="deleteApp(${app.id})" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-rose-900/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900 hover:text-white transition-all flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Application
+            </button>
+          </div>
+        `;
+        return rowCard(`app-row-${idx}`, summary, body);
+      }).join('');
+      lucide.createIcons();
+    }
+
+    async function deleteApp(appId) {
+      if (!confirm('Are you sure you want to delete this application?')) return;
+      try {
+        const res = await fetch('/api/admin/delete-application', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: appId }),
+        });
+        if (!res.ok) throw new Error('Failed to delete application');
         await fetchData();
       } catch (err) { alert('Action failed: ' + err.message); }
     }

@@ -59,6 +59,8 @@ async fn main() {
         .route("/api/admin/tickets",          get(admin::get_tickets))
         .route("/api/admin/resolve-ticket",   post(admin::resolve_ticket))
         .route("/api/admin/delete-ticket",    post(admin::delete_ticket))
+        .route("/api/admin/applications",      get(admin::get_applications))
+        .route("/api/admin/delete-application", post(admin::delete_application))
         .route("/api/support/create",          post(admin::create_ticket))
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .layer(cors)

@@ -418,3 +418,68 @@ pub async fn create_ticket(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+#[derive(Serialize)]
+pub struct AdminApplicationWithRequest {
+    pub id: i64,
+    pub request_id: i64,
+    pub scribe_id: String,
+    pub scribe_name: Option<String>,
+    pub status: Option<String>,
+    pub created_at: Option<String>,
+    pub r#type: Option<String>,
+    pub request_subject: Option<String>,
+    pub student_name: Option<String>,
+}
+
+pub async fn get_applications(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<AdminApplicationWithRequest>>, (axum::http::StatusCode, String)> {
+    let mut rows = state.db
+        .query(
+            "SELECT a.id, a.request_id, a.scribe_id, a.scribe_name, a.status, a.created_at, a.type, \
+             COALESCE(e.subject, asg.subject) as request_subject, \
+             COALESCE(e.student_name, asg.student_name) as student_name \
+             FROM scribe_applications a \
+             LEFT JOIN exam_requests e ON a.request_id = e.id AND (a.type = 'exam' OR a.type IS NULL) \
+             LEFT JOIN assignment_requests asg ON a.request_id = asg.id AND a.type = 'assignment' \
+             ORDER BY a.id DESC",
+            ()
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut apps = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        apps.push(AdminApplicationWithRequest {
+            id: row.get(0).unwrap(),
+            request_id: row.get(1).unwrap(),
+            scribe_id: row.get(2).unwrap(),
+            scribe_name: row.get::<Option<String>>(3).unwrap_or(None),
+            status: row.get::<Option<String>>(4).unwrap_or(None),
+            created_at: row.get::<Option<String>>(5).unwrap_or(None),
+            r#type: row.get::<Option<String>>(6).unwrap_or(None),
+            request_subject: row.get::<Option<String>>(7).unwrap_or(None),
+            student_name: row.get::<Option<String>>(8).unwrap_or(None),
+        });
+    }
+
+    Ok(Json(apps))
+}
+
+#[derive(Deserialize)]
+pub struct DeleteApplicationPayload {
+    pub id: i64,
+}
+
+pub async fn delete_application(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<DeleteApplicationPayload>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    state.db
+        .execute("DELETE FROM scribe_applications WHERE id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
