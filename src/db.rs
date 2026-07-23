@@ -34,6 +34,7 @@ pub async fn run_migrations(conn: &Connection) {
     let additive = [
         "ALTER TABLE profiles ADD COLUMN availability_slots TEXT",
         "ALTER TABLE exam_requests ADD COLUMN is_prebooking TEXT DEFAULT 'no'",
+        "ALTER TABLE assignment_requests ADD COLUMN attachments TEXT",
     ];
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {

@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS assignment_requests (
     academic_level TEXT,
     status TEXT DEFAULT 'pending',
     scribe_id TEXT,
+    attachments TEXT,
     created_at TEXT
 );
 
