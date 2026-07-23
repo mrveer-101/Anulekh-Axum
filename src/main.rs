@@ -62,6 +62,7 @@ async fn main() {
         .route("/api/admin/delete-ticket",    post(admin::delete_ticket))
         .route("/api/admin/applications",      get(admin::get_applications))
         .route("/api/admin/delete-application", post(admin::delete_application))
+        .route("/api/admin/stats",             get(admin::get_stats))
         .route("/api/support/create",          post(admin::create_ticket))
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .route("/api/recommendations",        post(matching::recommend_scribes))
