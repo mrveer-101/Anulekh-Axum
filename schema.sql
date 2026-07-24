@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS assignment_requests (
     description TEXT,
     deadline TEXT,
     academic_level TEXT,
+    page_count TEXT DEFAULT '1',
     status TEXT DEFAULT 'pending',
     scribe_id TEXT,
     attachments TEXT,
