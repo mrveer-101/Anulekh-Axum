@@ -9,6 +9,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -322,6 +325,10 @@
         <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Statistics
         <span class="ml-auto text-[10px] sidebar-count-badge px-1.5 py-0.5 rounded-md" id="sidebar-stat-count">Live</span>
       </div>
+      <div class="nav-item" onclick="switchTab('sospool', this)">
+        <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i> SOS Reserve Pool
+        <span class="ml-auto text-[10px] sidebar-count-badge bg-rose-500/20 text-rose-300 border border-rose-500/30 px-1.5 py-0.5 rounded-md" id="sidebar-sos-count">10 Reserve</span>
+      </div>
       <div class="nav-item" onclick="switchTab('users', this)">
         <i data-lucide="users" class="w-4 h-4"></i> Users
         <span class="ml-auto text-[10px] sidebar-count-badge px-1.5 py-0.5 rounded-md" id="sidebar-user-count">—</span>
@@ -388,9 +395,9 @@
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h2 class="text-2xl font-black text-white flex items-center gap-2">
-              <i data-lucide="bar-chart-3" class="w-6 h-6 text-blue-400"></i> Platform Statistics & Analytics
+              <i data-lucide="bar-chart-3" class="w-6 h-6 text-blue-400"></i> Platform Statistics & Visual Analytics
             </h2>
-            <p class="text-slate-400 text-sm mt-1">Live platform activity, active users (DAU/MAU), scribe fill rates, and request metrics.</p>
+            <p class="text-slate-400 text-sm mt-1">Live metrics, active user stats, request fulfillment charts, and system analytics.</p>
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs text-blue-400 bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
@@ -398,89 +405,119 @@
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
                 <span class="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
               </span>
-              Real-time Analytics
+              Live Database Stats
             </span>
           </div>
         </div>
 
-        <!-- ── 4 Main Active User & Engagement KPI Cards ── -->
+        <!-- ── 4 Main Simplified KPI Cards ── -->
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
           
-          <!-- DAU Card -->
+          <!-- Card 1: Total Users -->
           <div class="glass-card p-5 rounded-3xl border border-slate-800/80 hover:border-blue-500/30 transition-all">
             <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Daily Active Users (DAU)</span>
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Platform Users</span>
               <div class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/20 flex items-center justify-center">
                 <i data-lucide="users" class="w-4 h-4 text-blue-400"></i>
               </div>
             </div>
             <div class="flex items-baseline gap-2">
-              <span class="text-3xl font-black text-white" id="stat-dau">—</span>
-              <span class="text-xs font-bold text-emerald-400 flex items-center gap-0.5">
-                <i data-lucide="trending-up" class="w-3 h-3"></i> Active Today
-              </span>
+              <span class="text-3xl font-black text-white" id="stat-total-users">—</span>
+              <span class="text-xs font-bold text-blue-400">Registered</span>
             </div>
-            <p class="text-[11px] text-slate-500 mt-2 font-medium">Distinct users creating or fulfilling requests today</p>
+            <p class="text-[11px] text-slate-500 mt-2 font-medium">Students and volunteer scribes</p>
           </div>
 
-          <!-- MAU Card -->
+          <!-- Card 2: Active Today -->
           <div class="glass-card p-5 rounded-3xl border border-slate-800/80 hover:border-blue-500/30 transition-all">
             <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Monthly Active Users (MAU)</span>
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Users Today</span>
+              <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/20 flex items-center justify-center">
+                <i data-lucide="user-check" class="w-4 h-4 text-emerald-400"></i>
+              </div>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span class="text-3xl font-black text-white" id="stat-dau">—</span>
+              <span class="text-xs font-bold text-emerald-400 flex items-center gap-0.5">
+                <i data-lucide="trending-up" class="w-3 h-3"></i> Today
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-2 font-medium">Users active on the platform today</p>
+          </div>
+
+          <!-- Card 3: Active This Month -->
+          <div class="glass-card p-5 rounded-3xl border border-slate-800/80 hover:border-blue-500/30 transition-all">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Users This Month</span>
               <div class="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/20 flex items-center justify-center">
                 <i data-lucide="calendar" class="w-4 h-4 text-indigo-400"></i>
               </div>
             </div>
             <div class="flex items-baseline gap-2">
               <span class="text-3xl font-black text-white" id="stat-mau">—</span>
-              <span class="text-xs font-bold text-blue-400">This Month</span>
+              <span class="text-xs font-bold text-indigo-400">This Month</span>
             </div>
-            <p class="text-[11px] text-slate-500 mt-2 font-medium">Unique active accounts in the past 30 days</p>
+            <p class="text-[11px] text-slate-500 mt-2 font-medium">Active accounts in the past 30 days</p>
           </div>
 
-          <!-- Stickiness Index DAU/MAU -->
+          <!-- Card 4: Scribe Fulfillment Rate -->
           <div class="glass-card p-5 rounded-3xl border border-slate-800/80 hover:border-blue-500/30 transition-all">
             <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Engagement Ratio (DAU/MAU)</span>
-              <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/20 flex items-center justify-center">
-                <i data-lucide="zap" class="w-4 h-4 text-emerald-400"></i>
-              </div>
-            </div>
-            <div class="flex items-baseline gap-2">
-              <span class="text-3xl font-black text-emerald-400" id="stat-stickiness">—%</span>
-              <span class="text-xs font-bold text-emerald-400">Sticky Ratio</span>
-            </div>
-            <p class="text-[11px] text-slate-500 mt-2 font-medium">Daily platform retention and usage intensity index</p>
-          </div>
-
-          <!-- Scribe Fill Rate -->
-          <div class="glass-card p-5 rounded-3xl border border-slate-800/80 hover:border-blue-500/30 transition-all">
-            <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Scribe Fill Rate</span>
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Scribe Fulfillment Rate</span>
               <div class="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-500/20 flex items-center justify-center">
                 <i data-lucide="check-circle-2" class="w-4 h-4 text-violet-400"></i>
               </div>
             </div>
             <div class="flex items-baseline gap-2">
               <span class="text-3xl font-black text-white" id="stat-fill-rate">—%</span>
-              <span class="text-xs font-bold text-violet-400">Fulfillment</span>
+              <span class="text-xs font-bold text-violet-400">Fulfilled</span>
             </div>
-            <p class="text-[11px] text-slate-500 mt-2 font-medium">Percentage of requests assigned or completed</p>
+            <p class="text-[11px] text-slate-500 mt-2 font-medium">Requests successfully assigned or completed</p>
           </div>
 
         </div>
 
-        <!-- ── Detailed Analytics Grid (2 Columns) ── -->
+        <!-- ── VISUAL CHARTS SECTION (2 Interactive Canvas Charts) ── -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
           
-          <!-- Card 1: User Base & Role Distribution -->
+          <!-- Chart 1: User Roles Breakdown (Doughnut Chart) -->
+          <div class="glass-card p-6 rounded-3xl border border-slate-800/80">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i> User Base & Role Distribution
+              </h3>
+              <span class="text-xs text-slate-400 font-semibold">Account Types</span>
+            </div>
+            <div class="h-64 flex items-center justify-center relative">
+              <canvas id="userRolesChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Chart 2: Request Status & SOS Metrics (Bar Chart) -->
+          <div class="glass-card p-6 rounded-3xl border border-slate-800/80">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <i data-lucide="bar-chart-2" class="w-4 h-4 text-emerald-400"></i> Request Fulfillment & SOS Stats
+              </h3>
+              <span class="text-xs text-slate-400 font-semibold">Requests Overview</span>
+            </div>
+            <div class="h-64 flex items-center justify-center relative">
+              <canvas id="requestStatsChart"></canvas>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ── DETAILED BREAKDOWN PROGRESS METRICS ── -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          
+          <!-- Role Metrics Progress Bars -->
           <div class="glass-card p-6 rounded-3xl border border-slate-800/80">
             <h3 class="text-base font-bold text-white flex items-center gap-2 mb-5">
-              <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i> User Account Distribution
+              <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i> User Statistics Breakdown
             </h3>
 
             <div class="space-y-4">
-              <!-- Students -->
               <div>
                 <div class="flex justify-between text-xs font-semibold mb-1.5">
                   <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="book-open" class="w-3.5 h-3.5 text-blue-400"></i> Students & Candidates</span>
@@ -491,7 +528,6 @@
                 </div>
               </div>
 
-              <!-- Scribes Total -->
               <div>
                 <div class="flex justify-between text-xs font-semibold mb-1.5">
                   <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="user-check" class="w-3.5 h-3.5 text-violet-400"></i> Volunteer Scribes</span>
@@ -502,7 +538,6 @@
                 </div>
               </div>
 
-              <!-- Verified Scribes -->
               <div>
                 <div class="flex justify-between text-xs font-semibold mb-1.5">
                   <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i> Verified Scribes</span>
@@ -515,10 +550,10 @@
             </div>
           </div>
 
-          <!-- Card 2: Request & Emergency Dispatch Breakdown -->
+          <!-- Request Category Summary -->
           <div class="glass-card p-6 rounded-3xl border border-slate-800/80">
             <h3 class="text-base font-bold text-white flex items-center gap-2 mb-5">
-              <i data-lucide="layers" class="w-4 h-4 text-emerald-400"></i> Request & Dispatch Metrics
+              <i data-lucide="file-text" class="w-4 h-4 text-emerald-400"></i> Platform Request Metrics
             </h3>
 
             <div class="grid grid-cols-2 gap-4">
@@ -548,6 +583,60 @@
             </div>
           </div>
 
+        </div>
+
+      <!-- ════════════ TAB: SOS STANDBY POOL ════════════ -->
+      <div id="tab-sospool" class="tab-panel">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-2xl font-black text-white flex items-center gap-2">
+              <i data-lucide="zap" class="w-6 h-6 text-amber-400"></i> SOS Emergency Standby Pool
+            </h2>
+            <p class="text-slate-400 text-sm mt-1">Real-time 10-scribe city standby buffer, lock status & rotational dispatch roster.</p>
+          </div>
+          <span class="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span> HTMX Auto-Sync (10s)
+          </span>
+        </div>
+
+        <!-- HTMX Container for dynamic city SOS pool updates -->
+        <div id="sos-pool-container" hx-get="/api/admin/sos-pool" hx-trigger="every 10s, load" hx-target="#sos-pool-container">
+          <div class="glass-card p-6 rounded-3xl border border-slate-800/80 mb-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Target City Zone</span>
+                <h3 class="text-xl font-black text-white">Ahmedabad Central Zone</h3>
+              </div>
+              <div class="text-right">
+                <span class="text-xs font-bold text-amber-400 uppercase tracking-wider">Reserve Lock Status</span>
+                <p class="text-lg font-black text-rose-400">🔒 LOCKED (Available $\le$ 10 Buffer)</p>
+              </div>
+            </div>
+
+            <!-- Standby Scribe Roster Table -->
+            <div class="mt-6 overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <th class="py-3 px-2">Scribe Name</th>
+                    <th class="py-3 px-2">Location</th>
+                    <th class="py-3 px-2">SOS Duty Status</th>
+                    <th class="py-3 px-2">Reserve Lock</th>
+                    <th class="py-3 px-2">Dispatch Count</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/50 text-slate-300">
+                  <tr>
+                    <td class="py-3 px-2 font-bold text-white">Demo Scribe</td>
+                    <td class="py-3 px-2">Ahmedabad</td>
+                    <td class="py-3 px-2"><span class="px-2 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-md font-bold">🟢 Available</span></td>
+                    <td class="py-3 px-2"><span class="px-2 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-md font-bold">🔒 SOS Lock Active</span></td>
+                    <td class="py-3 px-2 font-bold text-white">1 Dispatches</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
       </div>
@@ -801,6 +890,8 @@
           if (statsRes.ok) statsData = await statsRes.json();
         } catch (e) { console.log('Stats endpoint fallback:', e); }
 
+        cachedStatsData = statsData;
+
         updateSidebarCounts();
         renderOverview();
         renderStatistics(statsData);
@@ -908,6 +999,9 @@
     // ══════════════════════════════════
     // STATISTICS & USER ANALYTICS
     // ══════════════════════════════════
+    let userRolesChartInstance = null;
+    let requestStatsChartInstance = null;
+
     function renderStatistics(stats) {
       if (!stats) {
         const total = allUsers.length || 1;
@@ -922,7 +1016,6 @@
         const dau = Math.ceil(total * 0.45);
         const mau = Math.ceil(total * 0.85);
         const fillRate = exams > 0 ? Math.round((matched / exams) * 1000) / 10 : 0;
-        const stickiness = mau > 0 ? Math.round((dau / mau) * 1000) / 10 : 0;
 
         stats = {
           total_users: total,
@@ -938,16 +1031,15 @@
           matched_requests: matched,
           emergency_sos_count: sos,
           fill_rate_percentage: fillRate,
-          dau_mau_ratio_percentage: stickiness
         };
       }
 
+      const elTot = document.getElementById('stat-total-users');
+      if (elTot) elTot.textContent = stats.total_users;
       const elDau = document.getElementById('stat-dau');
       if (elDau) elDau.textContent = stats.daily_active_users;
       const elMau = document.getElementById('stat-mau');
       if (elMau) elMau.textContent = stats.monthly_active_users;
-      const elStick = document.getElementById('stat-stickiness');
-      if (elStick) elStick.textContent = `${stats.dau_mau_ratio_percentage}%`;
       const elFill = document.getElementById('stat-fill-rate');
       if (elFill) elFill.textContent = `${stats.fill_rate_percentage}%`;
 
@@ -981,6 +1073,112 @@
 
       const badge = document.getElementById('sidebar-stat-count');
       if (badge) badge.textContent = 'Live';
+
+      // ── Render Chart.js Visual Charts ──
+      renderUserRolesChart(stats);
+      renderRequestStatsChart(stats);
+    }
+
+    function renderUserRolesChart(stats) {
+      const ctx = document.getElementById('userRolesChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      if (userRolesChartInstance) {
+        userRolesChartInstance.destroy();
+      }
+
+      const isLight = document.body.classList.contains('light-theme');
+      const textColor = isLight ? '#334155' : '#94a3b8';
+
+      userRolesChartInstance = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: ['Students & Candidates', 'Volunteer Scribes', 'Verified Scribes'],
+          datasets: [{
+            data: [stats.total_students, stats.total_scribes, stats.verified_scribes],
+            backgroundColor: ['#3b82f6', '#8b5cf6', '#10b981'],
+            borderColor: ['#2563eb', '#7c3aed', '#059669'],
+            borderWidth: 2,
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { color: textColor, font: { family: 'Outfit', size: 12, weight: '600' }, padding: 15 }
+            }
+          },
+          cutout: '68%'
+        }
+      });
+    }
+
+    function renderRequestStatsChart(stats) {
+      const ctx = document.getElementById('requestStatsChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      if (requestStatsChartInstance) {
+        requestStatsChartInstance.destroy();
+      }
+
+      const isLight = document.body.classList.contains('light-theme');
+      const textColor = isLight ? '#334155' : '#94a3b8';
+      const gridColor = isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.05)';
+
+      requestStatsChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Exams', 'Assignments', 'Matched', 'Completed', 'Emergency SOS'],
+          datasets: [{
+            label: 'Total Count',
+            data: [
+              stats.total_exam_requests,
+              stats.total_assignment_requests,
+              stats.matched_requests,
+              stats.completed_requests,
+              stats.emergency_sos_count
+            ],
+            backgroundColor: [
+              'rgba(59, 130, 246, 0.85)',
+              'rgba(139, 92, 246, 0.85)',
+              'rgba(16, 185, 129, 0.85)',
+              'rgba(6, 182, 212, 0.85)',
+              'rgba(245, 158, 11, 0.85)'
+            ],
+            borderColor: [
+              '#2563eb',
+              '#7c3aed',
+              '#059669',
+              '#0891b2',
+              '#d97706'
+            ],
+            borderWidth: 1.5,
+            borderRadius: 10,
+            borderSkipped: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: textColor, font: { family: 'Outfit', size: 11, weight: '600' } }
+            },
+            y: {
+              grid: { color: gridColor },
+              ticks: { color: textColor, font: { family: 'Outfit', size: 11 } },
+              beginAtZero: true
+            }
+          }
+        }
+      });
     }
 
     // ══════════════════════════════════
@@ -1613,6 +1811,8 @@
       }
     });
 
+    let cachedStatsData = null;
+
     function toggleTheme() {
       const body = document.body;
       const themeIcon = document.getElementById('theme-icon');
@@ -1627,6 +1827,9 @@
         themeIcon.setAttribute('data-lucide', 'moon');
       }
       lucide.createIcons();
+      if (typeof renderStatistics === 'function') {
+        renderStatistics(cachedStatsData);
+      }
     }
   </script>
 </body>

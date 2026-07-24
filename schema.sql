@@ -13,7 +13,30 @@ CREATE TABLE IF NOT EXISTS profiles (
     occupation TEXT, location TEXT, aadhar_image_proof TEXT,
     urgent_calls TEXT, first_time TEXT,
     disability_type TEXT, disability_certificate TEXT,
-    availability_slots TEXT
+    availability_slots TEXT,
+    is_sos_registered INTEGER DEFAULT 1,
+    sos_dispatch_count INTEGER DEFAULT 0,
+    last_sos_dispatched_at TEXT,
+    sos_status TEXT DEFAULT 'available'
+);
+
+CREATE TABLE IF NOT EXISTS scribe_achievements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scribe_id TEXT NOT NULL,
+    badge_key TEXT NOT NULL,
+    badge_title TEXT NOT NULL,
+    badge_icon TEXT NOT NULL,
+    unlocked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS certificates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scribe_id TEXT NOT NULL,
+    certificate_hash TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    total_jobs INTEGER DEFAULT 0,
+    total_hours INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS exam_requests (

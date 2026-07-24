@@ -8,6 +8,8 @@ mod query;
 mod admin;
 mod ai;
 mod matching;
+mod sos;
+mod achievements;
 
 use std::sync::Mutex;
 use std::collections::HashMap;
@@ -63,6 +65,10 @@ async fn main() {
         .route("/api/admin/applications",      get(admin::get_applications))
         .route("/api/admin/delete-application", post(admin::delete_application))
         .route("/api/admin/stats",             get(admin::get_stats))
+        .route("/api/admin/sos-pool",          get(sos::get_city_sos_pool))
+        .route("/api/sos/claim",               post(sos::claim_sos))
+        .route("/api/scribe/achievements/:scribe_id", get(achievements::get_scribe_achievements))
+        .route("/api/certificates/view/:scribe_id",   get(achievements::render_certificate))
         .route("/api/support/create",          post(admin::create_ticket))
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .route("/api/recommendations",        post(matching::recommend_scribes))

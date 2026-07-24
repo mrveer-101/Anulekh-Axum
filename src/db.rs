@@ -35,6 +35,10 @@ pub async fn run_migrations(conn: &Connection) {
         "ALTER TABLE profiles ADD COLUMN availability_slots TEXT",
         "ALTER TABLE exam_requests ADD COLUMN is_prebooking TEXT DEFAULT 'no'",
         "ALTER TABLE assignment_requests ADD COLUMN attachments TEXT",
+        "ALTER TABLE profiles ADD COLUMN is_sos_registered INTEGER DEFAULT 1",
+        "ALTER TABLE profiles ADD COLUMN sos_dispatch_count INTEGER DEFAULT 0",
+        "ALTER TABLE profiles ADD COLUMN last_sos_dispatched_at TEXT",
+        "ALTER TABLE profiles ADD COLUMN sos_status TEXT DEFAULT 'available'",
     ];
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {
