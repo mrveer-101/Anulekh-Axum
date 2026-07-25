@@ -59,8 +59,17 @@ pub struct AdminApplication {
     pub r#type: Option<String>,
 }
 
-pub async fn index() -> Html<&'static str> {
-    Html(include_str!("admin.html"))
+use axum::response::IntoResponse;
+
+pub async fn index() -> impl IntoResponse {
+    (
+        [
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        Html(include_str!("admin.html")),
+    )
 }
 
 pub async fn get_users(
