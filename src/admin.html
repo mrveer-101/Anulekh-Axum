@@ -600,8 +600,8 @@
           </span>
         </div>
 
-        <!-- HTMX Container for dynamic city SOS pool updates -->
-        <div id="sos-pool-container" hx-get="/api/admin/sos-pool" hx-trigger="every 10s, load" hx-target="#sos-pool-container">
+        <!-- Container for dynamic city SOS pool updates -->
+        <div id="sos-pool-container">
           <div class="glass-card p-6 rounded-3xl border border-slate-800/80 mb-6">
             <div class="flex items-center justify-between">
               <div>
@@ -925,6 +925,7 @@
         renderRequests();
         renderTickets();
         renderApplications();
+        renderSosPool();
       } catch (err) {
         console.error(err);
         alert('Failed to load dashboard data: ' + err.message);
@@ -1824,6 +1825,77 @@
         if (!res.ok) throw new Error('Failed to delete application');
         await fetchData();
       } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    // ── SOS POOL ──
+    async function renderSosPool() {
+      const container = document.getElementById('sos-pool-container');
+      if (!container) return;
+      try {
+        const res = await fetch('/api/admin/sos-pool');
+        if (!res.ok) throw new Error('Failed to fetch SOS pool');
+        const data = await res.json();
+        
+        const scribes = data.standby_scribes || [];
+        const isLocked = data.is_locked_for_sos;
+        
+        container.innerHTML = `
+          <div class="glass-card p-6 rounded-3xl border border-slate-800/80 mb-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Target City Zone</span>
+                <h3 class="text-xl font-black text-white">${data.city || 'Ahmedabad Central Zone'}</h3>
+                <p class="text-xs text-slate-400 mt-0.5">${data.available_reserve_count} Scribes Available in Reserve Buffer</p>
+              </div>
+              <div class="text-left sm:text-right">
+                <span class="text-xs font-bold text-amber-400 uppercase tracking-wider">Reserve Lock Status</span>
+                <p class="text-lg font-black ${isLocked ? 'text-rose-400' : 'text-emerald-400'}">
+                  ${isLocked ? '🔒 LOCKED (Available ≤ 10 Reserve Buffer)' : '🔓 UNLOCKED (Sufficient Standby Scribes)'}
+                </p>
+              </div>
+            </div>
+
+            <!-- Standby Scribe Roster Table -->
+            <div class="mt-6 overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <th class="py-3 px-2">Scribe Name</th>
+                    <th class="py-3 px-2">Location</th>
+                    <th class="py-3 px-2">SOS Duty Status</th>
+                    <th class="py-3 px-2">Reserve Lock</th>
+                    <th class="py-3 px-2">Dispatch Count</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/50 text-slate-300">
+                  ${scribes.length === 0 ? `
+                    <tr><td colspan="5" class="py-6 text-center text-slate-500 font-medium">No standby scribes currently in roster.</td></tr>
+                  ` : scribes.map(s => `
+                    <tr>
+                      <td class="py-3 px-2 font-bold text-white">${s.full_name || s.id}</td>
+                      <td class="py-3 px-2 text-slate-300">${s.location || 'Central Zone'}</td>
+                      <td class="py-3 px-2">
+                        <span class="px-2 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-md font-bold">🟢 ${s.sos_status || 'Available'}</span>
+                      </td>
+                      <td class="py-3 px-2">
+                        <span class="px-2 py-1 ${s.is_locked ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-slate-800 text-slate-400'} rounded-md font-bold">
+                          ${s.is_locked ? '🔒 SOS Lock Active' : '🔓 Normal Duty'}
+                        </span>
+                      </td>
+                      <td class="py-3 px-2 font-bold text-white">${s.dispatch_count || 0} Dispatches</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        if (window.lucide && typeof lucide.createIcons === 'function') {
+          try { lucide.createIcons(); } catch (e) {}
+        }
+      } catch (err) {
+        console.error('SOS pool render error:', err);
+      }
     }
 
     // ── THEME TOGGLE ──
