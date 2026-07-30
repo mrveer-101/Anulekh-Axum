@@ -112,57 +112,21 @@ pub struct VerifyOtpSignUpRequest {
 }
 
 pub async fn send_otp(
-    State(state): State<Arc<AppState>>,
-    Json(payload): Json<SendOtpRequest>,
+    _state: State<Arc<AppState>>,
+    _payload: Json<SendOtpRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
-    // Generate two distinct random 6-digit OTP codes using uuid u128 mod 900000 + 100000
-    let email_otp_val = (Uuid::new_v4().as_u128() % 900000 + 100000).to_string();
-    let mobile_otp_val = (Uuid::new_v4().as_u128() % 900000 + 100000).to_string();
-    
-    // Store both in AppState otps Map
-    {
-        let mut otps = state.otps.lock().unwrap();
-        otps.insert(
-            payload.email.clone(),
-            (email_otp_val.clone(), mobile_otp_val.clone(), std::time::Instant::now() + std::time::Duration::from_secs(300))
-        );
-    }
-    
-    // Send email via Gmail SMTP
-    send_smtp_email(&payload.email, &email_otp_val).await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    // Send SMS via Twilio API
-    send_twilio_sms(&payload.phone, &mobile_otp_val).await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
-        
-    Ok(Json(serde_json::json!({ "success": true, "message": "OTP codes sent successfully to email and mobile phone" })))
+    // OTP verification paused for local testing flow
+    Ok(Json(serde_json::json!({ 
+        "success": true, 
+        "message": "OTP verification paused for testing. Account will create automatically." 
+    })))
 }
 
 pub async fn verify_otp_signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<VerifyOtpSignUpRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    // 1. Verify BOTH OTPs
-    {
-        let mut otps = state.otps.lock().unwrap();
-        if let Some((stored_email_otp, stored_mobile_otp, expires_at)) = otps.get(&payload.email) {
-            if std::time::Instant::now() > *expires_at {
-                otps.remove(&payload.email);
-                return Err((axum::http::StatusCode::BAD_REQUEST, "OTP has expired. Please request a new one.".to_string()));
-            }
-            if stored_email_otp != &payload.email_otp {
-                return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid email verification code.".to_string()));
-            }
-            if stored_mobile_otp != &payload.mobile_otp {
-                return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid mobile phone verification code.".to_string()));
-            }
-            // OTPs match! Remove it.
-            otps.remove(&payload.email);
-        } else {
-            return Err((axum::http::StatusCode::BAD_REQUEST, "No OTP verification request found for this email.".to_string()));
-        }
-    }
+    // Note: OTP validation bypassed for testing flow per user request
 
     // 2. Insert User (matching standard student signup format)
     let mut rows = state.db
