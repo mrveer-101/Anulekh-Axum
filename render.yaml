@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: anulekh-axum
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: free
+    region: singapore
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: DATABASE_URL
+        value: "/app/data/local.db"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+    disk:
+      name: sqlite-data
+      mountPath: /app/data
+      sizeGB: 1

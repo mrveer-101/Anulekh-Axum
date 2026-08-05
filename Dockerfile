@@ -1,16 +1,38 @@
-FROM rust:1.80-slim AS builder
+# Build Stage
+FROM rust:1.80-slim-bookworm AS builder
+
 WORKDIR /app
-COPY Cargo.toml .
-# Trick to cache dependencies
-RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+
+# Copy source code and schema
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-COPY schema.sql .
+COPY schema.sql ./schema.sql
+COPY docs ./docs
+
+# Build release binary
 RUN cargo build --release
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
+# Runtime Stage
+FROM debian:bookworm-slim AS runtime
+
 WORKDIR /app
-COPY --from=builder /app/target/release/anulekh-axum .
-COPY schema.sql .
+
+# Install runtime dependencies (SSL certificates, SQLite libraries, networking)
+RUN apt-get update && apt-get install -y ca-certificates libssl3 sqlite3 && rm -rf /var/lib/apt/lists/*
+
+# Copy binary and schema from builder
+COPY --from=builder /app/target/release/anulekh-axum /app/anulekh-axum
+COPY schema.sql /app/schema.sql
+
+# Create data directory for SQLite local.db
+RUN mkdir -p /app/data
+
+ENV PORT=3000
+ENV DATABASE_URL=/app/data/local.db
+
 EXPOSE 3000
-CMD ["./anulekh-axum"]
+
+CMD ["/app/anulekh-axum"]
