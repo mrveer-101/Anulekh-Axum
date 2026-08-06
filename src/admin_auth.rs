@@ -35,7 +35,15 @@ pub async fn login(
     Json(payload): Json<AdminLoginPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
     let expected_username = std::env::var("ADMIN_USERNAME").unwrap_or_else(|_| "admin".to_string());
-    let expected_password = std::env::var("ADMIN_PASSWORD").unwrap_or_else(|_| "AnulekhAdmin2026!".to_string());
+    let expected_password = match std::env::var("ADMIN_PASSWORD") {
+        Ok(pass) if !pass.trim().is_empty() => pass,
+        _ => {
+            return Err(ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "ADMIN_PASSWORD environment variable is not configured in Render environment settings.".to_string(),
+            ));
+        }
+    };
 
     if payload.username.trim() != expected_username || payload.password != expected_password {
         return Err(ApiError(StatusCode::UNAUTHORIZED, "Invalid admin username or password".to_string()));
