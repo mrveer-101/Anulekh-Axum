@@ -1,5 +1,5 @@
 # Build Stage
-FROM rust:1.80-slim-bookworm AS builder
+FROM rust:latest AS builder
 
 WORKDIR /app
 
