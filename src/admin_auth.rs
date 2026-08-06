@@ -50,7 +50,6 @@ pub async fn login(
     }
 
     let token = Uuid::new_v4().to_string();
-    
     {
         let mut sessions = state.admin_sessions.lock().unwrap();
         sessions.insert(token.clone());
