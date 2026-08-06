@@ -1,8 +1,8 @@
-use axum::{extract::State, Json};
+use axum::{extract::State, http::HeaderMap, Json};
 use axum::response::Html;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use crate::AppState;
+use crate::{AppState, admin_auth};
 
 #[derive(Serialize)]
 pub struct AdminUser {
@@ -112,7 +112,9 @@ pub async fn get_users(
 
 pub async fn get_requests(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<AdminRequest>>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     let mut req_rows = state.db
         .query(
             "SELECT id, student_id, student_name, exam_type, exam_language, status, scribe_id, \
@@ -222,8 +224,10 @@ pub struct VerifyScribeRequest {
 
 pub async fn verify_scribe(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<VerifyScribeRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute(
             "UPDATE profiles SET verification_status = 'approved' WHERE id = ?1",
@@ -242,8 +246,10 @@ pub struct DeleteUserRequest {
 
 pub async fn delete_user(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteUserRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute("DELETE FROM users WHERE id = ?1", [payload.id.clone()])
         .await
@@ -265,8 +271,10 @@ pub struct DeleteRequestPayload {
 
 pub async fn delete_request(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteRequestPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     let req_type = payload.r#type.as_deref().unwrap_or("exam");
     
     if req_type == "assignment" {
@@ -312,8 +320,10 @@ pub struct ModifyRequestPayload {
 
 pub async fn modify_request(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<ModifyRequestPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute(
             "UPDATE exam_requests SET subject = ?1, exam_date = ?2, exam_venue = ?3, exam_language = ?4, exam_type = ?5 WHERE id = ?6",
@@ -340,7 +350,9 @@ pub struct SupportTicket {
 
 pub async fn get_tickets(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<SupportTicket>>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     let mut rows = state.db
         .query(
             "SELECT id, user_id, email, phone, issue_type, description, reference_image, status, created_at FROM support_tickets ORDER BY id DESC",
@@ -374,8 +386,10 @@ pub struct ResolveTicketPayload {
 
 pub async fn resolve_ticket(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<ResolveTicketPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute("UPDATE support_tickets SET status = 'resolved' WHERE id = ?1", [payload.id])
         .await
@@ -391,8 +405,10 @@ pub struct DeleteTicketPayload {
 
 pub async fn delete_ticket(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteTicketPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute("DELETE FROM support_tickets WHERE id = ?1", [payload.id])
         .await
@@ -442,7 +458,9 @@ pub struct AdminApplicationWithRequest {
 
 pub async fn get_applications(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<AdminApplicationWithRequest>>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     let mut rows = state.db
         .query(
             "SELECT a.id, a.request_id, a.scribe_id, a.scribe_name, a.status, a.created_at, a.type, \
@@ -482,8 +500,10 @@ pub struct DeleteApplicationPayload {
 
 pub async fn delete_application(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteApplicationPayload>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     state.db
         .execute("DELETE FROM scribe_applications WHERE id = ?1", [payload.id])
         .await
@@ -516,7 +536,9 @@ pub struct PlatformStats {
 
 pub async fn get_stats(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<PlatformStats>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     let total_users: i64 = count_query(&state.db, "SELECT COUNT(*) FROM users").await;
 
     let total_students: i64 = count_query(&state.db, "SELECT COUNT(*) FROM profiles WHERE role = 'student' OR role IS NULL").await;

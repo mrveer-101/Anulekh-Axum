@@ -6,18 +6,20 @@ mod db;
 mod auth;
 mod query;
 mod admin;
+mod admin_auth;
 mod ai;
 mod matching;
 mod sos;
 mod achievements;
 
 use std::sync::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 pub struct AppState {
     pub db: libsql::Connection,
     pub otps: Mutex<HashMap<String, (String, String, Instant)>>,
+    pub admin_sessions: Mutex<HashSet<String>>,
 }
 
 #[tokio::main]
@@ -34,6 +36,7 @@ async fn main() {
     let state = Arc::new(AppState {
         db: conn,
         otps: Mutex::new(HashMap::new()),
+        admin_sessions: Mutex::new(HashSet::new()),
     });
 
     // CORS: allow all origins so APK + Web browser both connect
@@ -44,6 +47,9 @@ async fn main() {
 
     let app = Router::new()
         .route("/",                           get(admin::index))
+        .route("/api/admin/login",            post(admin_auth::login))
+        .route("/api/admin/logout",           post(admin_auth::logout))
+        .route("/api/admin/check-auth",       get(admin_auth::check_auth))
         .route("/api/auth/signup",            post(auth::signup))
         .route("/api/auth/signin",            post(auth::signin))
         .route("/api/auth/send-otp",          post(auth::send_otp))

@@ -305,6 +305,9 @@
       <button onclick="fetchData()" class="flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white bg-slate-900/60 border border-slate-800/80 px-3 py-2 rounded-xl transition-colors">
         <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refresh-icon"></i> Refresh
       </button>
+      <button onclick="adminLogout()" class="flex items-center gap-1.5 text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-xl transition-colors">
+        <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Logout
+      </button>
     </div>
   </header>
 
@@ -831,65 +834,81 @@
     lucide.createIcons();
     let allUsers = [], allRequests = [], allTickets = [], allApps = [], currentUserFilter = 'all', currentProfileFilter = 'all', currentReqFilter = 'all', currentTicketFilter = 'all', currentReqTypeFilter = 'exam', currentAppFilter = 'all';
 
-    window.onload = () => fetchData();
+    let adminSessionToken = sessionStorage.getItem('admin_token') || '';
 
-    // ── Tab switching ──
-    const TAB_LABELS = {
-      overview: 'Overview',
-      statistics: 'Statistics',
-      sospool: 'SOS Reserve Pool',
-      users: 'Users',
-      profiles: 'Profile Verify',
-      requests: 'Exam Requests',
-      tickets: 'Support Tickets',
-      applications: 'Applications'
-    };
-
-    function switchTab(tabName, el) {
-      document.querySelectorAll('.tab-panel').forEach(p => {
-        p.classList.remove('active');
-        p.style.setProperty('display', 'none', 'important');
-      });
-      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-      
-      const target = document.getElementById('tab-' + tabName);
-      if (target) {
-        target.classList.add('active');
-        target.style.setProperty('display', 'block', 'important');
+    function getAuthHeaders() {
+      const headers = {};
+      if (adminSessionToken) {
+        headers['X-Admin-Token'] = adminSessionToken;
       }
-      
-      if (el) {
-        el.classList.add('active');
-      } else {
-        const navEl = document.querySelector(`.nav-item[onclick*="'${tabName}'"]`);
-        if (navEl) navEl.classList.add('active');
-      }
+      return headers;
+    }
 
-      const crumb = document.getElementById('breadcrumb-current');
-      if (crumb) crumb.textContent = TAB_LABELS[tabName] || tabName;
+    window.onload = () => checkAdminAuth();
 
-      if (window.lucide && typeof lucide.createIcons === 'function') {
-        try { lucide.createIcons(); } catch (e) {}
+    async function checkAdminAuth() {
+      try {
+        const res = await fetch('/api/admin/check-auth', { headers: getAuthHeaders() });
+        if (res.ok) {
+          const overlay = document.getElementById('admin-auth-overlay');
+          if (overlay) overlay.classList.add('hidden');
+          fetchData();
+        } else {
+          const overlay = document.getElementById('admin-auth-overlay');
+          if (overlay) overlay.classList.remove('hidden');
+        }
+      } catch (err) {
+        const overlay = document.getElementById('admin-auth-overlay');
+        if (overlay) overlay.classList.remove('hidden');
       }
     }
 
-    // ── Collapsible row list ──
-    function toggleRow(rowId, event) {
-      if (event) event.stopPropagation();
-      const card = document.getElementById(rowId);
-      if (card) card.classList.toggle('expanded');
+    async function handleAdminLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('auth-username').value;
+      const p = document.getElementById('auth-password').value;
+      const errAlert = document.getElementById('auth-error-alert');
+      const errMsg = document.getElementById('auth-error-msg');
+      const btn = document.getElementById('auth-submit-btn');
+
+      errAlert.classList.add('hidden');
+      btn.disabled = true;
+      btn.innerHTML = '<span>Authenticating...</span>';
+
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: p })
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success) {
+          adminSessionToken = data.token;
+          sessionStorage.setItem('admin_token', data.token);
+          document.getElementById('admin-auth-overlay').classList.add('hidden');
+          fetchData();
+        } else {
+          errMsg.innerText = data.error || 'Invalid credentials';
+          errAlert.classList.remove('hidden');
+        }
+      } catch (err) {
+        errMsg.innerText = 'Server unreachable';
+        errAlert.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>Sign In to Console</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
+        if (window.lucide) lucide.createIcons();
+      }
     }
 
-    function rowCard(rowId, summaryHtml, bodyHtml) {
-      return `
-        <div class="row-card" id="${rowId}">
-          <div class="row-summary" onclick="toggleRow('${rowId}')">
-            <i data-lucide="chevron-right" class="w-4 h-4 row-chevron"></i>
-            ${summaryHtml}
-          </div>
-          <div class="row-body" onclick="event.stopPropagation()">${bodyHtml}</div>
-        </div>
-      `;
+    async function adminLogout() {
+      try {
+        await fetch('/api/admin/logout', { method: 'POST', headers: getAuthHeaders() });
+      } catch (e) {}
+      adminSessionToken = '';
+      sessionStorage.removeItem('admin_token');
+      document.getElementById('admin-auth-overlay').classList.remove('hidden');
     }
 
     // ── Fetch all data ──
@@ -898,11 +917,15 @@
       if (icon) icon.classList.add('animate-spin');
       try {
         const [usersRes, requestsRes, ticketsRes, appsRes] = await Promise.all([
-          fetch('/api/admin/users'),
-          fetch('/api/admin/requests'),
-          fetch('/api/admin/tickets'),
-          fetch('/api/admin/applications')
+          fetch('/api/admin/users', { headers: getAuthHeaders() }),
+          fetch('/api/admin/requests', { headers: getAuthHeaders() }),
+          fetch('/api/admin/tickets', { headers: getAuthHeaders() }),
+          fetch('/api/admin/applications', { headers: getAuthHeaders() })
         ]);
+        if (usersRes.status === 401 || requestsRes.status === 401) {
+          checkAdminAuth();
+          return;
+        }
         if (!usersRes.ok || !requestsRes.ok || !ticketsRes.ok || !appsRes.ok) throw new Error('API retrieval failed');
         allUsers = await usersRes.json();
         allRequests = await requestsRes.json();
@@ -911,7 +934,7 @@
 
         let statsData = null;
         try {
-          const statsRes = await fetch('/api/admin/stats');
+          const statsRes = await fetch('/api/admin/stats', { headers: getAuthHeaders() });
           if (statsRes.ok) statsData = await statsRes.json();
         } catch (e) { console.log('Stats endpoint fallback:', e); }
 
@@ -1546,7 +1569,7 @@
       try {
         const res = await fetch('/api/admin/verify-scribe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: userId }),
         });
         if (!res.ok) throw new Error('Failed to verify');
@@ -1561,7 +1584,7 @@
       try {
         const res = await fetch('/api/admin/delete-user', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: userId }),
         });
         if (!res.ok) throw new Error('Failed to delete user');
@@ -1575,7 +1598,7 @@
       try {
         const res = await fetch('/api/admin/delete-request', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: reqId, type: type }),
         });
         if (!res.ok) throw new Error('Failed to delete request');
@@ -1613,7 +1636,7 @@
       try {
         const res = await fetch('/api/admin/modify-request', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error('Failed to modify request');
@@ -1730,7 +1753,7 @@
       try {
         const res = await fetch('/api/admin/resolve-ticket', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: ticketId }),
         });
         if (!res.ok) throw new Error('Failed to resolve ticket');
@@ -1743,7 +1766,7 @@
       try {
         const res = await fetch('/api/admin/delete-ticket', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: ticketId }),
         });
         if (!res.ok) throw new Error('Failed to delete ticket');
@@ -1819,7 +1842,7 @@
       try {
         const res = await fetch('/api/admin/delete-application', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ id: appId }),
         });
         if (!res.ok) throw new Error('Failed to delete application');
@@ -1832,7 +1855,7 @@
       const container = document.getElementById('sos-pool-container');
       if (!container) return;
       try {
-        const res = await fetch('/api/admin/sos-pool');
+        const res = await fetch('/api/admin/sos-pool', { headers: getAuthHeaders() });
         if (!res.ok) throw new Error('Failed to fetch SOS pool');
         const data = await res.json();
         
@@ -1931,5 +1954,59 @@
       }
     }
   </script>
+
+  <!-- ═══════════════════════════════════════════
+       ADMIN AUTHENTICATION OVERLAY MODAL
+  ═══════════════════════════════════════════ -->
+  <div id="admin-auth-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-xl transition-all">
+    <div class="w-full max-w-md glass-card rounded-2xl border border-slate-800 p-8 shadow-2xl relative overflow-hidden">
+      <!-- Ambient Glow -->
+      <div class="absolute -top-24 -left-24 w-48 h-48 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -right-24 w-48 h-48 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div class="text-center mb-6 relative">
+        <div class="w-14 h-14 bg-blue-600/15 border border-blue-500/30 rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <i data-lucide="shield-check" class="w-7 h-7 text-blue-400"></i>
+        </div>
+        <h2 class="text-2xl font-black text-white tracking-tight">Anulekh Admin Security</h2>
+        <p class="text-xs font-medium text-slate-400 mt-1">Authentication Required to Access Developer Console</p>
+      </div>
+
+      <div id="auth-error-alert" class="hidden mb-4 p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 text-xs font-semibold flex items-center gap-2">
+        <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+        <span id="auth-error-msg">Invalid username or password</span>
+      </div>
+
+      <form id="admin-login-form" onsubmit="handleAdminLogin(event)" class="space-y-4 relative">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Admin Username</label>
+          <div class="relative">
+            <i data-lucide="user" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="auth-username" required placeholder="admin" value="admin"
+              class="w-full bg-slate-900/80 border border-slate-700/80 focus:border-blue-500 text-white pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition-colors">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Admin Password</label>
+          <div class="relative">
+            <i data-lucide="key-round" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input type="password" id="auth-password" required placeholder="••••••••••••"
+              class="w-full bg-slate-900/80 border border-slate-700/80 focus:border-blue-500 text-white pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition-colors">
+          </div>
+        </div>
+
+        <button type="submit" id="auth-submit-btn"
+          class="w-full mt-2 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2">
+          <span>Sign In to Console</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </form>
+
+      <div class="mt-6 pt-4 border-t border-slate-800/80 text-center">
+        <p class="text-[10px] text-slate-500">Protected by Anulekh Axum Session Security</p>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
