@@ -453,8 +453,8 @@
   ═══════════════════════════════════════════ -->
   <div class="flex min-h-[calc(100vh-65px)]">
 
-    <!-- ── SIDEBAR ── -->
-    <aside id="main-sidebar" class="w-56 shrink-0 border-r border-slate-800/60 px-3 py-6 flex flex-col gap-1 sticky top-[65px] h-[calc(100vh-65px)] overflow-y-auto transition-all duration-300"
+    <!-- ── SIDEBAR (Desktop View) ── -->
+    <aside id="main-sidebar" class="hidden md:flex w-56 shrink-0 border-r border-slate-800/60 px-3 py-6 flex-col gap-1 sticky top-[65px] h-[calc(100vh-65px)] overflow-y-auto transition-all duration-300"
       style="background:rgba(11,15,25,0.6);">
       <p class="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-3 sidebar-label">Navigation</p>
 
@@ -503,7 +503,7 @@
     </aside>
 
     <!-- ── MAIN CONTENT ── -->
-    <main class="flex-1 px-6 py-8 overflow-y-auto">
+    <main class="flex-1 px-4 sm:px-6 py-6 sm:py-8 pb-24 md:pb-8 overflow-y-auto">
 
       <!-- ════════════ TAB: OVERVIEW ════════════ -->
       <div id="tab-overview" class="tab-panel active">
@@ -1025,7 +1025,41 @@
         searchFilterDropdown.classList.add('hidden');
         searchFilterDropdown.classList.remove('flex');
       }
+
+      const mobUsersContainer = document.getElementById('mobile-users-container');
+      const mobUsersPopover = document.getElementById('mobile-users-popover');
+      if (mobUsersContainer && !mobUsersContainer.contains(e.target) && mobUsersPopover && !mobUsersPopover.classList.contains('hidden')) {
+        mobUsersPopover.classList.add('hidden');
+        mobUsersPopover.classList.remove('flex');
+      }
     });
+
+    // ── Mobile Bottom Navigation Handlers ──
+    function mobileSwitchTab(tabName, el) {
+      switchTab(tabName);
+      const popover = document.getElementById('mobile-users-popover');
+      if (popover) {
+        popover.classList.add('hidden');
+        popover.classList.remove('flex');
+      }
+    }
+
+    function toggleMobileUsersPopover(e) {
+      if (e) e.stopPropagation();
+      const popover = document.getElementById('mobile-users-popover');
+      if (!popover) return;
+      if (popover.classList.contains('hidden')) {
+        popover.classList.remove('hidden');
+        popover.classList.add('flex');
+      } else {
+        popover.classList.add('hidden');
+        popover.classList.remove('flex');
+      }
+    }
+
+    function mobileSelectUserSubTab(tabName, el) {
+      mobileSwitchTab(tabName);
+    }
 
     let currentSearchCategory = 'all';
 
@@ -1242,6 +1276,19 @@
       } else {
         const navEl = document.querySelector(`.nav-item[onclick*="'${tabName}'"]`);
         if (navEl) navEl.classList.add('active');
+      }
+
+      // Sync mobile bottom bar active indicators
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        btn.classList.remove('text-blue-400', 'font-bold', 'active');
+        btn.classList.add('text-slate-400', 'font-medium');
+      });
+      let mobBtnId = 'mob-nav-' + tabName;
+      if (['users', 'profiles', 'sospool'].includes(tabName)) mobBtnId = 'mob-nav-users';
+      const mobBtn = document.getElementById(mobBtnId);
+      if (mobBtn) {
+        mobBtn.classList.remove('text-slate-400', 'font-medium');
+        mobBtn.classList.add('text-blue-400', 'font-bold', 'active');
       }
 
       const crumb = document.getElementById('breadcrumb-current');
@@ -2466,5 +2513,64 @@
       </div>
     </div>
   </div>
+
+  <!-- ═══════════════════════════════════════════
+       MOBILE BOTTOM NAVIGATION BAR (Phone View Only)
+  ═══════════════════════════════════════════ -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-slate-800/80 px-2 py-1.5 flex items-center justify-around shadow-2xl">
+    
+    <!-- 1. Overview -->
+    <button onclick="mobileSwitchTab('overview', this)" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-2 text-blue-400 font-bold transition-all outline-none active" id="mob-nav-overview">
+      <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+      <span class="text-[9px] mt-0.5 tracking-tight">Overview</span>
+    </button>
+
+    <!-- 2. Stats -->
+    <button onclick="mobileSwitchTab('statistics', this)" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-2 text-slate-400 hover:text-slate-200 font-medium transition-all outline-none" id="mob-nav-statistics">
+      <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+      <span class="text-[9px] mt-0.5 tracking-tight">Stats</span>
+    </button>
+
+    <!-- 3. Users (with Popover Sub-menu for SOS & Profile Verify) -->
+    <div class="relative" id="mobile-users-container">
+      <button onclick="toggleMobileUsersPopover(event)" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-2 text-slate-400 hover:text-slate-200 font-medium transition-all outline-none" id="mob-nav-users">
+        <i data-lucide="users" class="w-5 h-5"></i>
+        <span class="text-[9px] mt-0.5 tracking-tight flex items-center gap-0.5">
+          Users <i data-lucide="chevron-up" class="w-2.5 h-2.5"></i>
+        </span>
+      </button>
+
+      <!-- Mobile Users Sub-menu Popover -->
+      <div id="mobile-users-popover" class="hidden absolute bottom-14 left-1/2 -translate-x-1/2 w-48 glass-card rounded-2xl border border-slate-800/90 p-1.5 shadow-2xl z-50 flex-col gap-1">
+        <div class="px-2.5 py-1 border-b border-slate-800/60 mb-0.5">
+          <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">User Directory</span>
+        </div>
+        <button onclick="mobileSelectUserSubTab('users', this)" class="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800/60 rounded-xl text-left">
+          <i data-lucide="users" class="w-3.5 h-3.5 text-blue-400"></i>
+          <span>Users</span>
+        </button>
+        <button onclick="mobileSelectUserSubTab('profiles', this)" class="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-xl text-left">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span>Profile Verify</span>
+        </button>
+        <button onclick="mobileSelectUserSubTab('sospool', this)" class="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-xl text-left">
+          <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span>SOS Standby Pool</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 4. Exam Requests -->
+    <button onclick="mobileSwitchTab('requests', this)" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-2 text-slate-400 hover:text-slate-200 font-medium transition-all outline-none" id="mob-nav-requests">
+      <i data-lucide="file-text" class="w-5 h-5"></i>
+      <span class="text-[9px] mt-0.5 tracking-tight">Requests</span>
+    </button>
+
+    <!-- 5. Support -->
+    <button onclick="mobileSwitchTab('tickets', this)" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-2 text-slate-400 hover:text-slate-200 font-medium transition-all outline-none" id="mob-nav-tickets">
+      <i data-lucide="help-circle" class="w-5 h-5"></i>
+      <span class="text-[9px] mt-0.5 tracking-tight">Support</span>
+    </button>
+  </nav>
 </body>
 </html>
