@@ -9,7 +9,9 @@ services:
       - key: PORT
         value: "3000"
       - key: DATABASE_URL
-        value: "/app/data/local.db"
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: SMTP_PASSWORD
