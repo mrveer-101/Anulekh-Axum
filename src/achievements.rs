@@ -29,7 +29,7 @@ pub async fn get_scribe_achievements(
     Path(scribe_id): Path<String>,
 ) -> Result<Json<ScribeAchievements>, (axum::http::StatusCode, String)> {
     // 1. Calculate completed jobs
-    let mut exam_rows = state.db
+    let mut exam_rows = state.conn()
         .query("SELECT COUNT(*) FROM exam_requests WHERE scribe_id = ?1 AND status = 'completed'", [scribe_id.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -38,7 +38,7 @@ pub async fn get_scribe_achievements(
         row.get(0).unwrap_or(0)
     } else { 0 };
 
-    let mut asg_rows = state.db
+    let mut asg_rows = state.conn()
         .query("SELECT COUNT(*) FROM assignment_requests WHERE scribe_id = ?1 AND status = 'completed'", [scribe_id.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -51,7 +51,7 @@ pub async fn get_scribe_achievements(
     let total_hours = total_jobs * 3; // 3 hours average per job
 
     // 2. Fetch rating average
-    let mut rev_rows = state.db
+    let mut rev_rows = state.conn()
         .query("SELECT AVG(rating_overall), AVG(rating_speed) FROM scribe_reviews WHERE scribe_id = ?1", [scribe_id.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -63,7 +63,7 @@ pub async fn get_scribe_achievements(
     } else { (5.0, 5.0) };
 
     // 3. Fetch SOS count
-    let mut sos_rows = state.db
+    let mut sos_rows = state.conn()
         .query("SELECT COALESCE(sos_dispatch_count, 0) FROM profiles WHERE id = ?1", [scribe_id.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -148,7 +148,7 @@ pub async fn render_certificate(
     State(state): State<Arc<AppState>>,
     Path(scribe_id): Path<String>,
 ) -> Html<String> {
-    let mut rows = state.db
+    let mut rows = state.conn()
         .query("SELECT full_name, education_level, location FROM profiles WHERE id = ?1", [scribe_id.clone()])
         .await.ok();
 

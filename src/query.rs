@@ -79,7 +79,8 @@ async fn handle_select(
         sql += &format!(" LIMIT {}", lim);
     }
 
-    let mut rows = state.db.query(&sql, params).await
+    let conn = state.conn();
+    let mut rows = conn.query(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let mut results: Vec<Value> = vec![];
@@ -119,7 +120,7 @@ async fn handle_insert(
     );
     let params: Vec<String> = data.values().map(value_to_string).collect();
 
-    state.db.execute(&sql, params).await
+    state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(serde_json::json!({ "data": data, "error": null })))
@@ -159,7 +160,7 @@ async fn handle_update(
         }
     }
 
-    state.db.execute(&sql, params).await
+    state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(serde_json::json!({ "data": null, "error": null })))
@@ -209,7 +210,7 @@ async fn handle_delete(
         }
     }
 
-    state.db.execute(&sql, params).await
+    state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(serde_json::json!({ "data": null, "error": null })))

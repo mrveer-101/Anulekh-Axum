@@ -611,7 +611,7 @@ pub async fn get_stats(
     }))
 }
 
-async fn count_query(db: &libsql::Connection, sql: &str) -> i64 {
+async fn count_query(db: &crate::db::DbEngine, sql: &str) -> i64 {
     if let Ok(mut rows) = db.query(sql, ()).await {
         if let Ok(Some(row)) = rows.next().await {
             return row.get::<i64>(0).unwrap_or(0);

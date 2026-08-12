@@ -1,11 +1,48 @@
-use libsql::{Builder, Connection};
+use libsql::{Builder, Database};
 use std::env;
+use std::sync::Arc;
 
-pub async fn get_connection() -> Connection {
+#[derive(Clone)]
+pub struct DbEngine {
+    pub inner: Arc<Database>,
+}
+
+impl DbEngine {
+    pub fn new(inner: Database) -> Self {
+        Self { inner: Arc::new(inner) }
+    }
+
+    pub fn connect(&self) -> libsql::Connection {
+        self.inner.connect().expect("Failed to open database connection stream")
+    }
+
+    pub async fn query<P>(&self, sql: &str, params: P) -> Result<libsql::Rows, libsql::Error>
+    where
+        P: libsql::params::IntoParams,
+    {
+        let conn = self.connect();
+        conn.query(sql, params).await
+    }
+
+    pub async fn execute<P>(&self, sql: &str, params: P) -> Result<u64, libsql::Error>
+    where
+        P: libsql::params::IntoParams,
+    {
+        let conn = self.connect();
+        conn.execute(sql, params).await
+    }
+
+    pub async fn execute_batch(&self, sql: &str) -> Result<(), libsql::Error> {
+        let conn = self.connect();
+        conn.execute_batch(sql).await.map(|_| ())
+    }
+}
+
+pub async fn get_db() -> DbEngine {
     let db_url = env::var("DATABASE_URL").unwrap_or_else(|_| "local.db".to_string());
     
-    // If it's a remote Turso DB url, build remote connection
-    let db = if db_url.starts_with("libsql://") || db_url.starts_with("http://") || db_url.starts_with("https://") {
+    // If it's a remote Turso DB url, build remote database handle
+    let inner = if db_url.starts_with("libsql://") || db_url.starts_with("http://") || db_url.starts_with("https://") {
         let auth_token = env::var("TURSO_AUTH_TOKEN").unwrap_or_default();
         tracing::info!("🔗 Connecting to remote Turso database at {}", db_url);
         Builder::new_remote(db_url, auth_token)
@@ -21,10 +58,11 @@ pub async fn get_connection() -> Connection {
             .expect("Failed to connect to local database")
     };
 
-    db.connect().expect("Failed to open database connection")
+    DbEngine::new(inner)
 }
 
-pub async fn run_migrations(conn: &Connection) {
+pub async fn run_migrations(db: &DbEngine) {
+    let conn = db.connect();
     let schema = include_str!("../schema.sql");
     conn.execute_batch(schema).await.expect("Migration execution failed");
 

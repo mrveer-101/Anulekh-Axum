@@ -17,9 +17,15 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 pub struct AppState {
-    pub db: libsql::Connection,
+    pub db: db::DbEngine,
     pub otps: Mutex<HashMap<String, (String, String, Instant)>>,
     pub admin_sessions: Mutex<HashSet<String>>,
+}
+
+impl AppState {
+    pub fn conn(&self) -> libsql::Connection {
+        self.db.connect()
+    }
 }
 
 #[tokio::main]
@@ -27,14 +33,14 @@ async fn main() {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
-    // Connect to Turso/SQLite
-    let conn = db::get_connection().await;
+    // Initialize Turso/SQLite Database engine
+    let db = db::get_db().await;
 
     // Run schema migrations on startup (CREATE TABLE IF NOT EXISTS)
-    db::run_migrations(&conn).await;
+    db::run_migrations(&db).await;
 
     let state = Arc::new(AppState {
-        db: conn,
+        db,
         otps: Mutex::new(HashMap::new()),
         admin_sessions: Mutex::new(HashSet::new()),
     });
