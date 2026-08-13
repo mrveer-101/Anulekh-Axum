@@ -94,9 +94,9 @@ pub fn start_keepalive(db: DbEngine) {
         .unwrap_or(false);
 
     if is_remote {
-        tracing::info!("⚡ Starting Turso Hrana connection keepalive task (20s interval)");
+        tracing::info!("⚡ Starting Turso Hrana connection keepalive task (4 min / 240s interval)");
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(240));
             loop {
                 interval.tick().await;
                 let conn = db.connect();
