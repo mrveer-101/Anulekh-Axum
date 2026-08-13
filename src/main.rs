@@ -39,6 +39,9 @@ async fn main() {
     // Run schema migrations on startup (CREATE TABLE IF NOT EXISTS)
     db::run_migrations(&db).await;
 
+    // Start background keepalive ping task to prevent Turso Hrana stream timeouts
+    db::start_keepalive(db.clone());
+
     let state = Arc::new(AppState {
         db,
         otps: Mutex::new(HashMap::new()),

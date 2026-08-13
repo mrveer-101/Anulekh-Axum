@@ -87,3 +87,23 @@ pub async fn run_migrations(db: &DbEngine) {
 
     tracing::info!("✅ Database schema verified and up to date");
 }
+
+pub fn start_keepalive(db: DbEngine) {
+    let is_remote = env::var("DATABASE_URL")
+        .map(|u| u.starts_with("libsql://") || u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or(false);
+
+    if is_remote {
+        tracing::info!("⚡ Starting Turso Hrana connection keepalive task (20s interval)");
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
+            loop {
+                interval.tick().await;
+                let conn = db.connect();
+                if let Err(e) = conn.query("SELECT 1", ()).await {
+                    tracing::warn!("⚠️ Turso Hrana keepalive ping notice: {}", e);
+                }
+            }
+        });
+    }
+}
