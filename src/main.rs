@@ -28,6 +28,19 @@ impl AppState {
     }
 }
 
+async fn get_logo() -> impl axum::response::IntoResponse {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("image/png"),
+    );
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("public, max-age=86400"),
+    );
+    (headers, include_bytes!("../Anulekh logo.png").as_ref())
+}
+
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
@@ -56,6 +69,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/",                           get(admin::index))
+        .route("/logo.png",                   get(get_logo))
+        .route("/api/logo.png",               get(get_logo))
         .route("/api/admin/login",            post(admin_auth::login))
         .route("/api/admin/logout",           post(admin_auth::logout))
         .route("/api/admin/check-auth",       get(admin_auth::check_auth))
