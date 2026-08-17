@@ -103,12 +103,12 @@ pub struct SendOtpRequest {
 #[derive(Deserialize)]
 #[allow(dead_code)]
 pub struct VerifyOtpSignUpRequest {
-    pub email: String,
+    pub email: Option<String>,
     pub password: String,
     pub full_name: String,
     pub role: String,
-    pub email_otp: String,
-    pub mobile_otp: String,
+    pub email_otp: Option<String>,
+    pub mobile_otp: Option<String>,
 }
 
 pub async fn send_otp(
@@ -126,30 +126,35 @@ pub async fn verify_otp_signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<VerifyOtpSignUpRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    // Note: OTP validation bypassed for testing flow per user request
-
-    // 2. Insert User (matching standard student signup format)
-    let mut rows = state.db
-        .query("SELECT id FROM users WHERE email = ?1", [payload.email.clone()])
-        .await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    if rows.next().await.unwrap_or(None).is_some() {
-        return Err((axum::http::StatusCode::BAD_REQUEST, "User already exists".to_string()));
-    }
-
     let user_id = Uuid::new_v4().to_string()[..8].to_string();
+    let raw_email = payload.email.unwrap_or_default();
+    let clean_email = if raw_email.trim().is_empty() {
+        format!("user_{}@anulekh.app", user_id)
+    } else {
+        raw_email.trim().to_string()
+    };
+
+    if !clean_email.ends_with("@anulekh.app") {
+        let mut rows = state.db
+            .query("SELECT id FROM users WHERE email = ?1", [clean_email.clone()])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        if rows.next().await.unwrap_or(None).is_some() {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "An account with this email already exists.".to_string()));
+        }
+    }
 
     state.db
         .execute(
             "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
-            [user_id.clone(), payload.email.clone(), payload.password],
+            [user_id.clone(), clean_email.clone(), payload.password],
         )
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: payload.email },
+        user: UserData { id: user_id, email: clean_email },
     }))
 }
 
