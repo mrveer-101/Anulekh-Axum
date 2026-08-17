@@ -863,16 +863,26 @@
         <div class="flex items-center justify-between mb-6">
           <div>
             <h2 class="text-2xl font-black text-white">Profile Verification Logs</h2>
-            <p class="text-slate-400 text-sm mt-1">All submitted profile data for secondary review. Auto-approved on submission.</p>
+            <p class="text-slate-400 text-sm mt-1">Pending & unverified profile submissions requiring review and verification.</p>
           </div>
           <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="profile-count-badge">— Profiles</span>
         </div>
 
-        <!-- Role filter -->
-        <div class="flex items-center gap-3 mb-5 flex-wrap">
-          <button onclick="filterProfiles('all')" id="pf-all" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
-          <button onclick="filterProfiles('student')" id="pf-student" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Students</button>
-          <button onclick="filterProfiles('scribe')" id="pf-scribe" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Scribes</button>
+        <!-- Verification Status & Role Filters -->
+        <div class="flex items-center justify-between mb-5 flex-wrap gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Status:</span>
+            <button onclick="filterProfileStatus('unverified')" id="pfs-unverified" class="profile-status-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-300">Unverified Only</button>
+            <button onclick="filterProfileStatus('approved')" id="pfs-approved" class="profile-status-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Approved</button>
+            <button onclick="filterProfileStatus('all')" id="pfs-all" class="profile-status-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">All Statuses</button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">Role:</span>
+            <button onclick="filterProfiles('all')" id="pf-all" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All Roles</button>
+            <button onclick="filterProfiles('student')" id="pf-student" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Students</button>
+            <button onclick="filterProfiles('scribe')" id="pf-scribe" class="profile-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Scribes</button>
+          </div>
         </div>
 
         <div id="profiles-list" class="row-list">
@@ -1445,8 +1455,9 @@
     }
 
     function updateSidebarCounts() {
+      const unverifiedProfilesCount = allUsers.filter(u => u.verification_status !== 'approved').length;
       document.getElementById('sidebar-user-count').textContent = allUsers.length;
-      document.getElementById('sidebar-profile-count').textContent = allUsers.length;
+      document.getElementById('sidebar-profile-count').textContent = unverifiedProfilesCount;
       document.getElementById('sidebar-req-count').textContent = allRequests.length;
       document.getElementById('sidebar-ticket-count').textContent = allTickets.length;
       document.getElementById('sidebar-app-count').textContent = allApps.length;
@@ -1794,6 +1805,9 @@
     // ══════════════════════════════════
     // PROFILE VERIFY
     // ══════════════════════════════════
+    let currentProfileFilter = 'all';
+    let currentProfileStatusFilter = 'unverified';
+
     function filterProfiles(type) {
       currentProfileFilter = type;
       document.querySelectorAll('.profile-filter-btn').forEach(b => {
@@ -1804,10 +1818,25 @@
       renderProfiles();
     }
 
+    function filterProfileStatus(status) {
+      currentProfileStatusFilter = status;
+      document.querySelectorAll('.profile-status-btn').forEach(b => {
+        b.className = 'profile-status-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors';
+      });
+      const active = document.getElementById('pfs-' + status);
+      if (active) active.className = 'profile-status-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-300';
+      renderProfiles();
+    }
+
     function renderProfiles() {
       const filtered = allUsers.filter(u => {
-        if (currentProfileFilter === 'student') return u.role === 'student';
-        if (currentProfileFilter === 'scribe') return u.role === 'scribe';
+        const isApproved = u.verification_status === 'approved';
+        if (currentProfileStatusFilter === 'unverified' && isApproved) return false;
+        if (currentProfileStatusFilter === 'approved' && !isApproved) return false;
+
+        if (currentProfileFilter === 'student' && u.role !== 'student') return false;
+        if (currentProfileFilter === 'scribe' && u.role !== 'scribe') return false;
+
         return true;
       });
 
@@ -1815,7 +1844,7 @@
       const list = document.getElementById('profiles-list');
 
       if (filtered.length === 0) {
-        list.innerHTML = `<div class="py-16 text-center text-slate-500 font-medium glass-card rounded-3xl">No profiles match this filter.</div>`;
+        list.innerHTML = `<div class="py-16 text-center text-slate-500 font-medium glass-card rounded-3xl">No ${currentProfileStatusFilter === 'unverified' ? 'unverified ' : ''}profiles match this filter.</div>`;
         return;
       }
 
