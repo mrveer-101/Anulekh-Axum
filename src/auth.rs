@@ -26,6 +26,7 @@ pub struct UserResponse {
 pub struct UserData {
     pub id: String,
     pub email: String,
+    pub role: Option<String>,
 }
 
 pub async fn signup(
@@ -54,7 +55,7 @@ pub async fn signup(
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: payload.email },
+        user: UserData { id: user_id, email: payload.email, role: None },
     }))
 }
 
@@ -64,13 +65,14 @@ pub async fn signin(
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
     let (sql, args): (&str, Vec<String>) = if let Some(phone) = &payload.phone {
         (
-            "SELECT u.id, u.email FROM users u JOIN profiles p ON u.id = p.id 
+            "SELECT u.id, u.email, p.role FROM users u LEFT JOIN profiles p ON u.id = p.id 
              WHERE p.phone = ?1 AND u.password = ?2",
             vec![phone.clone(), payload.password.clone()],
         )
     } else if let Some(email) = &payload.email {
         (
-            "SELECT id, email FROM users WHERE email = ?1 AND password = ?2",
+            "SELECT u.id, u.email, p.role FROM users u LEFT JOIN profiles p ON u.id = p.id 
+             WHERE u.email = ?1 AND u.password = ?2",
             vec![email.clone(), payload.password.clone()],
         )
     } else {
@@ -81,9 +83,10 @@ pub async fn signin(
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     if let Some(row) = rows.next().await.unwrap_or(None) {
-        let id: String    = row.get(0).unwrap();
-        let email: String = row.get(1).unwrap();
-        Ok(Json(UserResponse { user: UserData { id, email } }))
+        let id: String         = row.get(0).unwrap();
+        let email: String      = row.get(1).unwrap();
+        let role: Option<String> = row.get(2).ok();
+        Ok(Json(UserResponse { user: UserData { id, email, role } }))
     } else {
         Err((axum::http::StatusCode::BAD_REQUEST, "Invalid credentials".to_string()))
     }
@@ -145,6 +148,8 @@ pub async fn verify_otp_signup(
         }
     }
 
+    let role_val = if payload.role.trim().is_empty() { "student".to_string() } else { payload.role.trim().to_string() };
+
     state.db
         .execute(
             "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
@@ -153,8 +158,15 @@ pub async fn verify_otp_signup(
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    let _ = state.db
+        .execute(
+            "INSERT OR REPLACE INTO profiles (id, full_name, role) VALUES (?1, ?2, ?3)",
+            [user_id.clone(), payload.full_name.clone(), role_val.clone()],
+        )
+        .await;
+
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: clean_email },
+        user: UserData { id: user_id, email: clean_email, role: Some(role_val) },
     }))
 }
 

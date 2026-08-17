@@ -41,8 +41,19 @@ async fn get_logo() -> impl axum::response::IntoResponse {
     (headers, include_bytes!("../Anulekh logo.png").as_ref())
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(8 * 1024 * 1024)
+        .build()
+        .expect("Failed to create Tokio runtime");
+
+    // Spawn onto a Tokio worker thread with configured 8MB stack size
+    let handle = runtime.spawn(async_main());
+    runtime.block_on(handle).expect("Server task panicked");
+}
+
+async fn async_main() {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
