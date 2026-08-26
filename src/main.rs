@@ -11,6 +11,7 @@ mod ai;
 mod matching;
 mod sos;
 mod achievements;
+mod whatsapp;
 
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
@@ -113,6 +114,7 @@ async fn async_main() {
         .route("/api/support/create",          post(admin::create_ticket))
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .route("/api/recommendations",        post(matching::recommend_scribes))
+        .route("/api/notifications/whatsapp", post(whatsapp::send_whatsapp_endpoint))
         .layer(cors)
         .with_state(state);
 

@@ -416,7 +416,7 @@ pub async fn google_login(
     if let Some(row) = rows.next().await.unwrap_or(None) {
         let user_id: String = row.get(0).unwrap();
         Ok(Json(UserResponse {
-            user: UserData { id: user_id, email },
+            user: UserData { id: user_id, email, role: None },
         }))
     } else {
         // User does not exist, auto-register them
@@ -438,13 +438,13 @@ pub async fn google_login(
         state.db
             .execute(
                 "INSERT INTO profiles (id, full_name, role, verification_status, phone) VALUES (?1, ?2, ?3, 'approved', ?4)",
-                [user_id.clone(), name, selected_role, phone_num],
+                [user_id.clone(), name, selected_role.clone(), phone_num],
             )
             .await
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
         Ok(Json(UserResponse {
-            user: UserData { id: user_id, email },
+            user: UserData { id: user_id, email, role: Some(selected_role) },
         }))
     }
 }
