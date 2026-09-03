@@ -106,11 +106,16 @@ pub struct SendOtpRequest {
 #[derive(Deserialize)]
 #[allow(dead_code)]
 pub struct VerifyOtpSignUpRequest {
+    #[serde(default)]
     pub email: Option<String>,
     pub password: String,
     pub full_name: String,
     pub role: String,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
     pub email_otp: Option<String>,
+    #[serde(default)]
     pub mobile_otp: Option<String>,
 }
 
