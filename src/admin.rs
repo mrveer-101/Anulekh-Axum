@@ -228,13 +228,33 @@ pub async fn verify_scribe(
     Json(payload): Json<VerifyScribeRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
     admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
-    state.db
+    let affected = state.db
         .execute(
             "UPDATE profiles SET verification_status = 'approved' WHERE id = ?1",
-            [payload.id],
+            [payload.id.clone()],
         )
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if affected == 0 {
+        // Fetch user email if available to provide a meaningful name
+        let mut user_query = state.db
+            .query("SELECT email FROM users WHERE id = ?1", [payload.id.clone()])
+            .await
+            .ok();
+        let user_email = if let Some(ref mut q) = user_query {
+            q.next().await.ok().flatten().and_then(|r| r.get::<String>(0).ok()).unwrap_or_default()
+        } else {
+            String::new()
+        };
+
+        let _ = state.db
+            .execute(
+                "INSERT INTO profiles (id, full_name, verification_status) VALUES (?1, ?2, 'approved')",
+                [payload.id, user_email],
+            )
+            .await;
+    }
 
     Ok(Json(serde_json::json!({ "success": true })))
 }

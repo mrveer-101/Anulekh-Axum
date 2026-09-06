@@ -31,6 +31,10 @@ pub struct UserData {
     pub id: String,
     pub email: String,
     pub role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aadhar_number: Option<String>,
 }
 
 pub async fn signup(
@@ -59,7 +63,7 @@ pub async fn signup(
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: payload.email, role: None },
+        user: UserData { id: user_id, email: payload.email, role: None, verification_status: None, aadhar_number: None },
     }))
 }
 
@@ -112,7 +116,7 @@ pub async fn signin(
     // 4. Profile phone with +91 prepended
     // 5. Profile phone suffix match (e.g. +9108102917340 or +918102917340)
     let sql = "
-        SELECT u.id, u.email, p.role, u.password 
+        SELECT u.id, u.email, p.role, u.password, p.verification_status, p.aadhar_number 
         FROM users u 
         LEFT JOIN profiles p ON u.id = p.id 
         WHERE LOWER(u.email) = ?1 
@@ -133,21 +137,31 @@ pub async fn signin(
     let mut rows = state.db.query(sql, args).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let mut found_user: Option<(String, String, Option<String>)> = None;
+    let mut found_user: Option<(String, String, Option<String>, Option<String>, Option<String>)> = None;
 
     while let Some(row) = rows.next().await.unwrap_or(None) {
         let db_pass: String = row.get(3).unwrap_or_default();
         if db_pass == payload.password || db_pass.trim() == payload.password.trim() {
             let id: String = row.get(0).unwrap();
             let email: String = row.get(1).unwrap();
-            let role: Option<String> = row.get(2).ok();
-            found_user = Some((id, email, role));
+            let role: Option<String> = row.get(2).ok().flatten();
+            let verification_status: Option<String> = row.get(4).ok().flatten();
+            let aadhar_number: Option<String> = row.get(5).ok().flatten();
+            found_user = Some((id, email, role, verification_status, aadhar_number));
             break;
         }
     }
 
-    if let Some((id, email, role)) = found_user {
-        Ok(Json(UserResponse { user: UserData { id, email, role } }))
+    if let Some((id, email, role, verification_status, aadhar_number)) = found_user {
+        if role.is_none() {
+            let _ = state.db.execute(
+                "INSERT OR IGNORE INTO profiles (id, full_name, role, verification_status) VALUES (?1, ?2, 'student', 'unverified')",
+                [id.clone(), email.clone()],
+            ).await;
+        }
+        Ok(Json(UserResponse {
+            user: UserData { id, email, role, verification_status, aadhar_number },
+        }))
     } else {
         Err((axum::http::StatusCode::BAD_REQUEST, "Invalid credentials".to_string()))
     }
@@ -232,7 +246,13 @@ pub async fn verify_otp_signup(
         .await;
 
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: clean_email, role: Some(role_val) },
+        user: UserData {
+            id: user_id,
+            email: clean_email,
+            role: Some(role_val),
+            verification_status: Some("unverified".to_string()),
+            aadhar_number: None,
+        },
     }))
 }
 
@@ -481,8 +501,20 @@ pub async fn google_login(
 
     if let Some(row) = rows.next().await.unwrap_or(None) {
         let user_id: String = row.get(0).unwrap();
+        // Also fetch profile role, verification_status, and aadhar_number if exists
+        let mut prof_rows = state.db.query("SELECT role, verification_status, aadhar_number FROM profiles WHERE id = ?1", [user_id.clone()]).await.ok();
+        let (role, verif, aadhar) = if let Some(ref mut pr) = prof_rows {
+            if let Ok(Some(p_row)) = pr.next().await {
+                (p_row.get(0).ok().flatten(), p_row.get(1).ok().flatten(), p_row.get(2).ok().flatten())
+            } else {
+                (None, None, None)
+            }
+        } else {
+            (None, None, None)
+        };
+
         Ok(Json(UserResponse {
-            user: UserData { id: user_id, email, role: None },
+            user: UserData { id: user_id, email, role, verification_status: verif, aadhar_number: aadhar },
         }))
     } else {
         // User does not exist, auto-register them
@@ -510,7 +542,13 @@ pub async fn google_login(
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
         Ok(Json(UserResponse {
-            user: UserData { id: user_id, email, role: Some(selected_role) },
+            user: UserData {
+                id: user_id,
+                email,
+                role: Some(selected_role),
+                verification_status: Some("approved".to_string()),
+                aadhar_number: None,
+            },
         }))
     }
 }
