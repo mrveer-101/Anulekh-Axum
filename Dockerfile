@@ -11,6 +11,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY schema.sql ./schema.sql
 COPY docs ./docs
+COPY ["Anulekh logo.png", "./Anulekh logo.png"]
 
 # Build release binary
 RUN cargo build --release

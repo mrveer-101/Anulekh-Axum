@@ -39,7 +39,7 @@ async fn get_logo() -> impl axum::response::IntoResponse {
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("public, max-age=86400"),
     );
-    (headers, include_bytes!("../Anulekh logo.png").as_ref())
+    (headers, include_bytes!("assets/logo.png").as_ref())
 }
 
 fn main() {
