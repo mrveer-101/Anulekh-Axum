@@ -12,8 +12,12 @@ pub struct SignUpRequest {
 
 #[derive(Deserialize)]
 pub struct SignInRequest {
+    #[serde(default)]
     pub email: Option<String>,
+    #[serde(default)]
     pub phone: Option<String>,
+    #[serde(default)]
+    pub identifier: Option<String>,
     pub password: String,
 }
 
@@ -63,29 +67,86 @@ pub async fn signin(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<SignInRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    let (sql, args): (&str, Vec<String>) = if let Some(phone) = &payload.phone {
-        (
-            "SELECT u.id, u.email, p.role FROM users u LEFT JOIN profiles p ON u.id = p.id 
-             WHERE p.phone = ?1 AND u.password = ?2",
-            vec![phone.clone(), payload.password.clone()],
-        )
-    } else if let Some(email) = &payload.email {
-        (
-            "SELECT u.id, u.email, p.role FROM users u LEFT JOIN profiles p ON u.id = p.id 
-             WHERE u.email = ?1 AND u.password = ?2",
-            vec![email.clone(), payload.password.clone()],
-        )
+    let raw_input = payload
+        .identifier
+        .or(payload.email)
+        .or(payload.phone)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    if raw_input.is_empty() || payload.password.trim().is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Email or phone and password are required".to_string()));
+    }
+
+    let raw_lower = raw_input.to_lowercase();
+    let digits_only: String = raw_input.chars().filter(|c| c.is_ascii_digit()).collect();
+    let last_10 = if digits_only.len() >= 10 {
+        digits_only[digits_only.len() - 10..].to_string()
     } else {
-        return Err((axum::http::StatusCode::BAD_REQUEST, "Email or phone required".to_string()));
+        digits_only.clone()
     };
+
+    let email_pattern = if !last_10.is_empty() {
+        format!("%{}@%", last_10)
+    } else {
+        "__NEVER_MATCH__".to_string()
+    };
+
+    let plus_91_phone = if !last_10.is_empty() {
+        format!("+91{}", last_10)
+    } else {
+        "__NEVER_MATCH__".to_string()
+    };
+
+    let phone_pattern = if !last_10.is_empty() {
+        format!("%{}", last_10)
+    } else {
+        "__NEVER_MATCH__".to_string()
+    };
+
+    // Query matches by:
+    // 1. Direct email match (lowercase)
+    // 2. Email containing the phone digits (e.g. 918102917340@anulekh.app)
+    // 3. Exact profile phone match
+    // 4. Profile phone with +91 prepended
+    // 5. Profile phone suffix match (e.g. +9108102917340 or +918102917340)
+    let sql = "
+        SELECT u.id, u.email, p.role, u.password 
+        FROM users u 
+        LEFT JOIN profiles p ON u.id = p.id 
+        WHERE LOWER(u.email) = ?1 
+           OR u.email LIKE ?2 
+           OR p.phone = ?1 
+           OR p.phone = ?3 
+           OR (length(?4) >= 7 AND p.phone LIKE ?5)
+        LIMIT 10";
+
+    let args = vec![
+        raw_lower.clone(),
+        email_pattern,
+        plus_91_phone,
+        last_10.clone(),
+        phone_pattern,
+    ];
 
     let mut rows = state.db.query(sql, args).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    if let Some(row) = rows.next().await.unwrap_or(None) {
-        let id: String         = row.get(0).unwrap();
-        let email: String      = row.get(1).unwrap();
-        let role: Option<String> = row.get(2).ok();
+    let mut found_user: Option<(String, String, Option<String>)> = None;
+
+    while let Some(row) = rows.next().await.unwrap_or(None) {
+        let db_pass: String = row.get(3).unwrap_or_default();
+        if db_pass == payload.password || db_pass.trim() == payload.password.trim() {
+            let id: String = row.get(0).unwrap();
+            let email: String = row.get(1).unwrap();
+            let role: Option<String> = row.get(2).ok();
+            found_user = Some((id, email, role));
+            break;
+        }
+    }
+
+    if let Some((id, email, role)) = found_user {
         Ok(Json(UserResponse { user: UserData { id, email, role } }))
     } else {
         Err((axum::http::StatusCode::BAD_REQUEST, "Invalid credentials".to_string()))
