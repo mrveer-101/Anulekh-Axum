@@ -12,6 +12,8 @@ mod matching;
 mod sos;
 mod achievements;
 mod whatsapp;
+mod storage;
+mod version;
 
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
@@ -40,6 +42,40 @@ async fn get_logo() -> impl axum::response::IntoResponse {
         axum::http::HeaderValue::from_static("public, max-age=86400"),
     );
     (headers, include_bytes!("assets/logo.png").as_ref())
+}
+
+async fn get_uploaded_file(
+    axum::extract::Path(path): axum::extract::Path<String>,
+) -> impl axum::response::IntoResponse {
+    use axum::response::IntoResponse;
+    let clean_path = path.replace("..", "");
+    let full_path = std::path::Path::new("uploads").join(&clean_path);
+    if let Ok(bytes) = tokio::fs::read(&full_path).await {
+        let content_type = if clean_path.ends_with(".jpg") || clean_path.ends_with(".jpeg") {
+            "image/jpeg"
+        } else if clean_path.ends_with(".png") {
+            "image/png"
+        } else if clean_path.ends_with(".pdf") {
+            "application/pdf"
+        } else if clean_path.ends_with(".m4a") {
+            "audio/m4a"
+        } else if clean_path.ends_with(".mp3") {
+            "audio/mpeg"
+        } else {
+            "application/octet-stream"
+        };
+
+        (
+            [
+                (axum::http::header::CONTENT_TYPE, content_type),
+                (axum::http::header::CACHE_CONTROL, "public, max-age=86400"),
+            ],
+            bytes,
+        )
+            .into_response()
+    } else {
+        (axum::http::StatusCode::NOT_FOUND, "File not found").into_response()
+    }
 }
 
 fn main() {
@@ -115,6 +151,10 @@ async fn async_main() {
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
         .route("/api/recommendations",        post(matching::recommend_scribes))
         .route("/api/notifications/whatsapp", post(whatsapp::send_whatsapp_endpoint))
+        .route("/uploads/*path",               get(get_uploaded_file))
+        .route("/api/storage/presigned-url",   post(storage::get_presigned_url))
+        .route("/api/storage/upload",          post(storage::upload_base64))
+        .route("/api/system/version",          get(version::get_app_version))
         .layer(cors)
         .with_state(state);
 

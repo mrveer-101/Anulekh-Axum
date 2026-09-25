@@ -79,6 +79,9 @@ pub async fn run_migrations(db: &DbEngine) {
         "ALTER TABLE profiles ADD COLUMN last_sos_dispatched_at TEXT",
         "ALTER TABLE profiles ADD COLUMN sos_status TEXT DEFAULT 'available'",
         "ALTER TABLE profiles ADD COLUMN verification_status TEXT DEFAULT 'unverified'",
+        "ALTER TABLE chat_messages ADD COLUMN message_type TEXT DEFAULT 'text'",
+        "ALTER TABLE chat_messages ADD COLUMN media_url TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN media_duration INTEGER DEFAULT 0",
     ];
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {

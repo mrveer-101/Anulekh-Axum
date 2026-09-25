@@ -68,7 +68,10 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     request_id INTEGER NOT NULL, sender_id TEXT NOT NULL,
-    message TEXT NOT NULL, created_at TEXT
+    message TEXT NOT NULL, created_at TEXT,
+    message_type TEXT DEFAULT 'text',
+    media_url TEXT,
+    media_duration INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS support_tickets (
