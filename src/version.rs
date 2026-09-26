@@ -16,7 +16,7 @@ pub struct AppVersionResponse {
 }
 
 pub async fn get_app_version() -> impl IntoResponse {
-    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.1.0".to_string());
+    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.0.2".to_string());
     let latest_version_code = std::env::var("LATEST_VERSION_CODE")
         .ok()
         .and_then(|v| v.parse().ok())
