@@ -43,11 +43,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             default_id.to_string()
         };
 
-        // Upsert profile
+        // Upsert profile as unverified new user
         conn.execute(
-            "INSERT INTO profiles (id, full_name, phone, role, verification_status, aadhar_number, location, official_name) 
-             VALUES (?1, ?2, ?3, ?4, 'approved', '123456789012', 'New Delhi', ?2)
-             ON CONFLICT(id) DO UPDATE SET role = ?4, verification_status = 'approved', aadhar_number = '123456789012', phone = ?3",
+            "INSERT INTO profiles (id, full_name, phone, role, verification_status, aadhar_number, location, official_name, aadhar_image_proof, disability_certificate) 
+             VALUES (?1, ?2, ?3, ?4, 'unverified', NULL, NULL, ?2, NULL, NULL)
+             ON CONFLICT(id) DO UPDATE SET role = ?4, verification_status = 'unverified', aadhar_number = NULL, location = NULL, aadhar_image_proof = NULL, disability_certificate = NULL, phone = ?3",
             [&active_id, *name, *phone, *role],
         ).await?;
 
@@ -79,9 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
 
                 let _ = local_conn.execute(
-                    "INSERT INTO profiles (id, full_name, phone, role, verification_status, aadhar_number, location, official_name) 
-                     VALUES (?1, ?2, ?3, ?4, 'approved', '123456789012', 'New Delhi', ?2)
-                     ON CONFLICT(id) DO UPDATE SET role = ?4, verification_status = 'approved', aadhar_number = '123456789012', phone = ?3",
+                    "INSERT INTO profiles (id, full_name, phone, role, verification_status, aadhar_number, location, official_name, aadhar_image_proof, disability_certificate) 
+                     VALUES (?1, ?2, ?3, ?4, 'unverified', NULL, NULL, ?2, NULL, NULL)
+                     ON CONFLICT(id) DO UPDATE SET role = ?4, verification_status = 'unverified', aadhar_number = NULL, location = NULL, aadhar_image_proof = NULL, disability_certificate = NULL, phone = ?3",
                     [&active_id, *name, *phone, *role],
                 ).await;
             }
