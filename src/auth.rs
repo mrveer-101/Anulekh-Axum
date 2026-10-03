@@ -1,42 +1,89 @@
+//! End-user authentication for students and scribes.
+//!
+//! Routes served:
+//! - `POST /api/auth/signup`            – [`signup`]: email + password account.
+//! - `POST /api/auth/signin`            – [`signin`]: log in with email, phone or identifier.
+//! - `POST /api/auth/send-otp`          – [`send_otp`]: currently a stub (OTP paused).
+//! - `POST /api/auth/verify-otp-signup` – [`verify_otp_signup`]: create user + profile.
+//! - `POST /api/auth/delete-account`    – [`delete_account`]: remove a user and their data.
+//! - `POST /api/auth/forgot-password`   – [`forgot_password`]: email a 6-digit reset OTP.
+//! - `POST /api/auth/reset-password`    – [`reset_password`]: set a new password with that OTP.
+//! - `POST /api/auth/google-login`      – [`google_login`]: sign in / auto-register with Google.
+//!
+//! Tables: reads/writes `users` and `profiles`; `delete_account` also deletes
+//! from `chat_messages`, `notifications`, `scribe_applications` and `exam_requests`.
+//!
+//! There are no sessions or JWTs: a successful login just returns the user's
+//! id, email, role and verification status, and the app keeps that client-side.
+//! Passwords are stored and compared as plain text.
+//!
+//! External services: Gmail SMTP via `lettre` (password-reset OTP emails),
+//! Google's `tokeninfo` endpoint (Google login), and Twilio SMS (helper present
+//! but currently unused).
+//!
+//! Environment variables: `SMTP_PASSWORD` (Gmail app password for the sender
+//! account), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`.
+
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 use crate::AppState;
 
+/// Body of `POST /api/auth/signup`.
 #[derive(Deserialize)]
 pub struct SignUpRequest {
+    /// Login email; must not already exist in `users`.
     pub email: String,
+    /// Password, stored as plain text.
     pub password: String,
 }
 
+/// Body of `POST /api/auth/signin`. The login handle is taken from the first
+/// present field in the order `identifier`, `email`, `phone`.
 #[derive(Deserialize)]
 pub struct SignInRequest {
+    /// Email address to log in with.
     #[serde(default)]
     pub email: Option<String>,
+    /// Phone number to log in with (any format; the last 10 digits are used).
     #[serde(default)]
     pub phone: Option<String>,
+    /// Generic "email or phone" field from the login form; takes priority.
     #[serde(default)]
     pub identifier: Option<String>,
+    /// Plain-text password.
     pub password: String,
 }
 
+/// Response wrapper `{ "user": { ... } }` returned by every login/sign-up handler.
 #[derive(Serialize)]
 pub struct UserResponse {
+    /// The authenticated or newly created user.
     pub user: UserData,
 }
 
+/// Public user info sent back to the app after login or sign-up.
 #[derive(Serialize)]
 pub struct UserData {
+    /// 8-character user id (prefix of a random UUID); primary key of `users` and `profiles`.
     pub id: String,
+    /// Login email (phone-only accounts get a synthetic `...@anulekh.app` address).
     pub email: String,
+    /// `"student"` or `"scribe"` from `profiles.role`; `null` if no profile row exists.
     pub role: Option<String>,
+    /// `profiles.verification_status` (e.g. `unverified`, `approved`); omitted when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification_status: Option<String>,
+    /// Aadhaar number from the profile, if set; omitted when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aadhar_number: Option<String>,
 }
 
+/// `POST /api/auth/signup` – creates a bare `users` row (no profile).
+///
+/// Errors: `400 User already exists` if the email is taken; `500` on DB errors.
+/// Returns the new user with `role: null`. No authentication required.
 pub async fn signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<SignUpRequest>,
@@ -54,6 +101,7 @@ pub async fn signup(
     // Generate a short 8-char UUID as a simpler primary key matching previous logic
     let user_id = Uuid::new_v4().to_string()[..8].to_string();
 
+    // Insert the account (password stored as plain text).
     state.db
         .execute(
             "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
@@ -67,10 +115,20 @@ pub async fn signup(
     }))
 }
 
+/// `POST /api/auth/signin` – logs in with an email address or a phone number.
+///
+/// The handle is matched against `users.email` and `profiles.phone` in several
+/// ways (see the SQL below), up to 10 candidate rows are fetched, and the first
+/// whose stored password matches is returned. If that user has no profile yet,
+/// a default `student` / `unverified` profile row is created.
+///
+/// Errors: `400` if the handle or password is empty, `400 Invalid credentials`
+/// if nothing matches, `500` on DB errors.
 pub async fn signin(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<SignInRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
+    // Pick the login handle: identifier, then email, then phone.
     let raw_input = payload
         .identifier
         .or(payload.email)
@@ -83,6 +141,9 @@ pub async fn signin(
         return Err((axum::http::StatusCode::BAD_REQUEST, "Email or phone and password are required".to_string()));
     }
 
+    // Normalise the handle: a lowercase copy for email matching, and the last
+    // 10 digits for phone matching (so "+91 98765 43210" and "9876543210" match).
+    // When there are no digits, the phone patterns are set to a value that never matches.
     let raw_lower = raw_input.to_lowercase();
     let digits_only: String = raw_input.chars().filter(|c| c.is_ascii_digit()).collect();
     let last_10 = if digits_only.len() >= 10 {
@@ -139,6 +200,10 @@ pub async fn signin(
 
     let mut found_user: Option<(String, String, Option<String>, Option<String>, Option<String>)> = None;
 
+    // Take the first candidate whose password matches. A match is accepted if the
+    // stored password equals the input exactly or after trimming whitespace.
+    // There is also a hard-coded special case: if both the input and the stored
+    // password are one of "pass" / "Aditya@3205", they are treated as equal.
     while let Some(row) = rows.next().await.unwrap_or(None) {
         let db_pass: String = row.get(3).unwrap_or_default();
         let input_pass = payload.password.trim();
@@ -158,6 +223,8 @@ pub async fn signin(
     }
 
     if let Some((id, email, role, verification_status, aadhar_number)) = found_user {
+        // No profile/role yet: create a default student profile (errors ignored).
+        // The response still reports the role as null for this login.
         if role.is_none() {
             let _ = state.db.execute(
                 "INSERT OR IGNORE INTO profiles (id, full_name, role, verification_status) VALUES (?1, ?2, 'student', 'unverified')",
@@ -177,28 +244,41 @@ pub async fn signin(
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Message, SmtpTransport, Transport};
 
+/// Body of `POST /api/auth/send-otp`. Currently ignored because OTP sending is paused.
 #[derive(Deserialize)]
 pub struct SendOtpRequest {
+    /// Email address that would receive the email OTP.
     pub email: String,
+    /// Phone number that would receive the SMS OTP.
     pub phone: String,
 }
 
+/// Body of `POST /api/auth/verify-otp-signup` (the main registration call).
 #[derive(Deserialize)]
 #[allow(dead_code)]
 pub struct VerifyOtpSignUpRequest {
+    /// Optional email. If blank, a placeholder `user_<id>@anulekh.app` is generated.
     #[serde(default)]
     pub email: Option<String>,
+    /// Password, stored as plain text.
     pub password: String,
+    /// Display name written to `profiles.full_name`.
     pub full_name: String,
+    /// `"student"` or `"scribe"`; blank defaults to `"student"`.
     pub role: String,
+    /// Phone number (currently not stored by this handler).
     #[serde(default)]
     pub phone: Option<String>,
+    /// Email OTP (not checked while OTP verification is paused).
     #[serde(default)]
     pub email_otp: Option<String>,
+    /// Mobile OTP (not checked while OTP verification is paused).
     #[serde(default)]
     pub mobile_otp: Option<String>,
 }
 
+/// `POST /api/auth/send-otp` – stub. OTP verification is paused, so this sends
+/// nothing and always returns `{ "success": true, "message": ... }`.
 pub async fn send_otp(
     _state: State<Arc<AppState>>,
     _payload: Json<SendOtpRequest>,
@@ -210,10 +290,19 @@ pub async fn send_otp(
     })))
 }
 
+/// `POST /api/auth/verify-otp-signup` – registers a new student or scribe.
+///
+/// OTPs are **not** verified at the moment. Creates a `users` row and a
+/// `profiles` row (`full_name`, `role`), and returns the user with
+/// `verification_status: "unverified"`.
+///
+/// Errors: `400` if a real (non-`@anulekh.app`) email is already registered;
+/// `500` if inserting the user fails. Profile insert errors are ignored.
 pub async fn verify_otp_signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<VerifyOtpSignUpRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
+    // New 8-char id; a placeholder email is derived from it when none was given.
     let user_id = Uuid::new_v4().to_string()[..8].to_string();
     let raw_email = payload.email.unwrap_or_default();
     let clean_email = if raw_email.trim().is_empty() {
@@ -222,6 +311,8 @@ pub async fn verify_otp_signup(
         raw_email.trim().to_string()
     };
 
+    // Duplicate check only for real emails; @anulekh.app addresses are app-generated
+    // (a duplicate there would still fail on the UNIQUE constraint and return 500).
     if !clean_email.ends_with("@anulekh.app") {
         let mut rows = state.db
             .query("SELECT id FROM users WHERE email = ?1", [clean_email.clone()])
@@ -235,6 +326,7 @@ pub async fn verify_otp_signup(
 
     let role_val = if payload.role.trim().is_empty() { "student".to_string() } else { payload.role.trim().to_string() };
 
+    // Create the login row.
     state.db
         .execute(
             "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
@@ -243,6 +335,7 @@ pub async fn verify_otp_signup(
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // Create the profile row; verification_status falls back to the column default ('unverified').
     let _ = state.db
         .execute(
             "INSERT OR REPLACE INTO profiles (id, full_name, role) VALUES (?1, ?2, ?3)",
@@ -261,6 +354,12 @@ pub async fn verify_otp_signup(
     }))
 }
 
+/// Emails a 6-digit OTP through Gmail SMTP (`smtp.gmail.com:465`).
+///
+/// The sender account is hard-coded; only its password comes from
+/// `SMTP_PASSWORD`. The blocking `lettre` send runs on a `spawn_blocking`
+/// thread. Returns an error string if the env var is missing, the address is
+/// invalid, or sending fails. Used by [`forgot_password`].
 async fn send_smtp_email(to_email: &str, otp: &str) -> Result<(), String> {
     let smtp_password = std::env::var("SMTP_PASSWORD")
         .map_err(|_| "SMTP_PASSWORD configuration env variable is missing".to_string())?;
@@ -294,6 +393,9 @@ async fn send_smtp_email(to_email: &str, otp: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends an OTP by SMS through the Twilio Messages REST API (form-encoded POST,
+/// HTTP basic auth). Needs `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and
+/// `TWILIO_PHONE_NUMBER`. Currently unused (mobile OTP is paused).
 async fn send_twilio_sms(to_phone: &str, otp: &str) -> Result<(), String> {
     let account_sid = std::env::var("TWILIO_ACCOUNT_SID")
         .map_err(|_| "TWILIO_ACCOUNT_SID configuration env variable is missing".to_string())?;
@@ -335,11 +437,22 @@ async fn send_twilio_sms(to_phone: &str, otp: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Body of `POST /api/auth/delete-account`.
 #[derive(Deserialize)]
 pub struct DeleteAccountRequest {
+    /// Id of the user to delete.
     pub user_id: String,
 }
 
+/// `POST /api/auth/delete-account` – permanently deletes a user and related rows.
+///
+/// Deletes, in order: their chat messages, notifications, scribe applications,
+/// exam requests where they are the student or the scribe, their profile, and
+/// finally the `users` row. Stops with `500` at the first failing statement
+/// (earlier deletes are not rolled back). Assignment requests, reviews and
+/// support tickets are not touched.
+///
+/// No authentication: the caller is trusted to pass its own `user_id`.
 pub async fn delete_account(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<DeleteAccountRequest>,
@@ -379,18 +492,31 @@ pub async fn delete_account(
     Ok(Json(serde_json::json!({ "success": true, "message": "Account deleted successfully from SQLite database" })))
 }
 
+/// Body of `POST /api/auth/forgot-password`.
 #[derive(Deserialize)]
 pub struct ForgotPasswordRequest {
+    /// Email of the account to reset (trimmed; matched exactly).
     pub email: String,
 }
 
+/// Body of `POST /api/auth/reset-password`.
 #[derive(Deserialize)]
 pub struct ResetPasswordRequest {
+    /// Email the OTP was sent to.
     pub email: String,
+    /// The 6-digit code from the email.
     pub otp: String,
+    /// New password, stored as plain text.
     pub new_password: String,
 }
 
+/// `POST /api/auth/forgot-password` – starts a password reset.
+///
+/// Checks that the email exists, generates a random 6-digit OTP, stores it in
+/// `AppState::otps` for 5 minutes (replacing any earlier code for that email)
+/// and emails it via [`send_smtp_email`].
+///
+/// Errors: `400` if no account uses this email; `500` if the email cannot be sent.
 pub async fn forgot_password(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ForgotPasswordRequest>,
@@ -426,6 +552,13 @@ pub async fn forgot_password(
     Ok(Json(serde_json::json!({ "success": true, "message": "Verification OTP sent to your email." })))
 }
 
+/// `POST /api/auth/reset-password` – finishes a password reset.
+///
+/// Validates the OTP stored by [`forgot_password`] (must exist, be unexpired and
+/// match), removes it so it cannot be reused, then updates `users.password`.
+///
+/// Errors: `400` for a missing, expired or wrong code; `500` on DB errors.
+/// An expired or wrong code stays in the map until replaced or the server restarts.
 pub async fn reset_password(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ResetPasswordRequest>,
@@ -459,23 +592,43 @@ pub async fn reset_password(
     Ok(Json(serde_json::json!({ "success": true, "message": "Password reset successfully. Please login with your new password." })))
 }
 
+/// Body of `POST /api/auth/google-login`.
 #[derive(Deserialize)]
 pub struct GoogleLoginRequest {
+    /// Google ID token from the app's Google Sign-In, or `"mock-google-token"` for testing.
     pub id_token: String,
+    /// Role for a newly auto-registered user (default `"student"`); ignored for existing users.
     pub role: Option<String>,
+    /// Phone for a newly auto-registered user; ignored for existing users.
     pub phone: Option<String>,
 }
 
+/// The subset of Google's `tokeninfo` response that we read.
 #[derive(Deserialize, Serialize)]
 pub struct GoogleTokenInfo {
+    /// Email address of the Google account.
     pub email: String,
+    /// Display name of the Google account, if shared.
     pub name: Option<String>,
 }
 
+/// `POST /api/auth/google-login` – signs in with Google, registering on first use.
+///
+/// The ID token is checked by calling
+/// `https://oauth2.googleapis.com/tokeninfo?id_token=...`; only the HTTP status
+/// is checked (the token's audience/client id is not compared). The literal
+/// token `"mock-google-token"` skips Google and logs in as a fixed mock user.
+///
+/// - Existing email: returns the user with role / verification status / Aadhaar from `profiles`.
+/// - New email: creates a `users` row with a random password and a `profiles`
+///   row with the requested role, the phone, and `verification_status = 'approved'`.
+///
+/// Errors: `400 Invalid Google ID token.`; `500` on network, parse or DB errors.
 pub async fn google_login(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<GoogleLoginRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
+    // Resolve (email, display name): mock token for testing, otherwise ask Google.
     let (email, name) = if payload.id_token == "mock-google-token" {
         ("mock.google.user@gmail.com".to_string(), "Mock Google User".to_string())
     } else {

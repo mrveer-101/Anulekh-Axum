@@ -1,27 +1,51 @@
+//! SOS (emergency) scribe dispatch.
+//!
+//! Routes (see `main.rs`):
+//! - `POST /api/sos/claim` → [`claim_sos`]: a scribe claims an urgent exam request; first claim wins.
+//! - `GET /api/admin/sos-pool` → [`get_city_sos_pool`]: standby pool summary for the admin dashboard.
+//!   Despite the `/api/admin/` path it is registered as a public route (no session check).
+//!
+//! Tables: `exam_requests` (claimed → `matched`), `profiles` (SOS dispatch counters, pool listing).
+//! No environment variables are read.
+
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use crate::AppState;
 
+/// Request body of `POST /api/sos/claim`.
 #[derive(Deserialize)]
 pub struct ClaimSosPayload {
+    /// `exam_requests.id` being claimed and the claiming scribe's profile id.
     pub request_id: i64,
     pub scribe_id: String,
+    /// Sent by the client but not used.
     #[allow(dead_code)]
     pub scribe_name: Option<String>,
 }
 
+/// One scribe in the SOS standby pool listing.
 #[derive(Serialize)]
 pub struct StandbyScribeInfo {
+    /// Profile id, name ("Volunteer Scribe" if empty) and location ("Ahmedabad" if empty).
     pub id: String,
     pub full_name: String,
     pub location: String,
+    /// `profiles.sos_status` (`"available"` if empty); `"busy"` scribes are not counted as reserve.
     pub sos_status: String,
+    /// Same value for every scribe: true when the whole pool is locked (see [`get_city_sos_pool`]).
     pub is_locked: bool,
+    /// How many SOS requests this scribe has been dispatched to (`profiles.sos_dispatch_count`).
     pub dispatch_count: i64,
 }
 
+/// `POST /api/sos/claim` – assigns a pending exam request to the claiming scribe.
+///
+/// The `UPDATE ... WHERE status = 'pending' OR status IS NULL` is a single conditional statement, so
+/// two scribes claiming at once cannot both win. Returns `200 { success, message, scribe_id }` on
+/// success, `409 Conflict` if the request was already claimed (or does not exist), `500` on a database
+/// error. The scribe's identity is taken from the body and not verified.
 pub async fn claim_sos(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ClaimSosPayload>,
@@ -38,6 +62,7 @@ pub async fn claim_sos(
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // Claimed: bump the scribe's dispatch counter (best effort; errors are ignored).
     if updated > 0 {
         // Increment scribe's SOS dispatch count for rotational fairness
         let _ = state.db.execute(
@@ -58,9 +83,14 @@ pub async fn claim_sos(
     }
 }
 
+/// `GET /api/admin/sos-pool` – lists every scribe with SOS status and reserve-pool counts.
+///
+/// The pool counts as locked for SOS when 10 or fewer scribes are not `"busy"`. The city name in the
+/// response is fixed to "Ahmedabad Zone"; scribes are not filtered by location.
 pub async fn get_city_sos_pool(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Value>, (axum::http::StatusCode, String)> {
+    // All scribe profiles, with NULL dispatch counts read as 0.
     let mut rows = state.db
         .query("SELECT id, full_name, location, sos_status, COALESCE(sos_dispatch_count, 0) FROM profiles WHERE role = 'scribe'", ())
         .await
@@ -84,6 +114,7 @@ pub async fn get_city_sos_pool(
         });
     }
 
+    // Reserve = scribes that are not busy.
     let total_active = scribes.len() as i64;
     let available_count = scribes.iter().filter(|s| s.sos_status != "busy").count() as i64;
     let is_locked = available_count <= 10;

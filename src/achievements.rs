@@ -1,33 +1,63 @@
+//! Scribe achievements: completed-job stats, milestone badges and a printable certificate.
+//!
+//! Routes (see `main.rs`):
+//! - `GET /api/scribe/achievements/:scribe_id` → [`get_scribe_achievements`] (JSON stats + badges).
+//! - `GET /api/certificates/view/:scribe_id` → [`render_certificate`] (standalone HTML page).
+//!
+//! Tables read: `exam_requests`, `assignment_requests` (completed jobs), `scribe_reviews`
+//! (rating averages), `profiles` (SOS dispatch count, name for the certificate). Nothing is written,
+//! and the `certificates` / `scribe_achievements` tables are not used: badges and certificates are
+//! computed on every request. No environment variables are read.
+//!
+//! Neither route checks authentication; any scribe id can be looked up.
+
 use axum::{extract::{Path, State}, response::Html, Json};
 use serde::Serialize;
 use std::sync::Arc;
 use crate::AppState;
 
+/// One milestone badge as shown in the app's achievements screen.
 #[derive(Serialize, Clone)]
 pub struct BadgeInfo {
+    /// Stable identifier, e.g. `"bronze_scribe"`.
     pub key: String,
+    /// Display name and one-line explanation.
     pub title: String,
     pub description: String,
+    /// Icon name and hex colour used by the client to draw the badge.
     pub icon: String,
     pub color: String,
+    /// Whether the scribe has earned it; `unlocked_at` is today's date (`YYYY-MM-DD`) when unlocked,
+    /// since the unlock moment is not stored anywhere.
     pub unlocked: bool,
     pub unlocked_at: Option<String>,
 }
 
+/// Response body of `GET /api/scribe/achievements/:scribe_id`.
 #[derive(Serialize)]
 pub struct ScribeAchievements {
+    /// The scribe's profile / user id (echoed from the path).
     pub scribe_id: String,
+    /// Completed exam requests + completed assignment requests.
     pub total_completed_jobs: i64,
+    /// Estimated hours: 3 per completed job.
     pub total_volunteer_hours: i64,
+    /// Average `rating_overall` from `scribe_reviews`, rounded to one decimal (5.0 when there are no reviews).
     pub overall_rating: f64,
+    /// All six badges, locked or unlocked.
     pub badges: Vec<BadgeInfo>,
+    /// Relative link to this scribe's HTML certificate (`/api/certificates/view/:scribe_id`).
     pub certificate_url: String,
 }
 
+/// `GET /api/scribe/achievements/:scribe_id` – computes job counts, ratings and badges for a scribe.
+///
+/// Any database error on the count/average queries returns `500` with the libsql error text.
 pub async fn get_scribe_achievements(
     State(state): State<Arc<AppState>>,
     Path(scribe_id): Path<String>,
 ) -> Result<Json<ScribeAchievements>, (axum::http::StatusCode, String)> {
+    // Count completed exam jobs, then completed assignment jobs.
     // 1. Calculate completed jobs
     let mut exam_rows = state.conn()
         .query("SELECT COUNT(*) FROM exam_requests WHERE scribe_id = ?1 AND status = 'completed'", [scribe_id.clone()])
@@ -47,6 +77,7 @@ pub async fn get_scribe_achievements(
         row.get(0).unwrap_or(0)
     } else { 0 };
 
+    // Volunteer hours are an estimate, not tracked per job.
     let total_jobs = completed_exams + completed_asg;
     let total_hours = total_jobs * 3; // 3 hours average per job
 
@@ -56,6 +87,7 @@ pub async fn get_scribe_achievements(
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // AVG() is NULL when there are no reviews; fall back to 5.0 for both averages.
     let (avg_rating, avg_speed): (f64, f64) = if let Ok(Some(row)) = rev_rows.next().await {
         let r: f64 = row.get_value(0).ok().and_then(|v| match v { libsql::Value::Real(f) => Some(f), libsql::Value::Integer(i) => Some(i as f64), _ => None }).unwrap_or(5.0);
         let s: f64 = row.get_value(1).ok().and_then(|v| match v { libsql::Value::Real(f) => Some(f), libsql::Value::Integer(i) => Some(i as f64), _ => None }).unwrap_or(5.0);
@@ -72,10 +104,12 @@ pub async fn get_scribe_achievements(
         row.get(0).unwrap_or(0)
     } else { 0 };
 
+    // Badge dates are "today": unlock times are not stored.
     // Define Coursera-style milestone badges
     let now = chrono::Local::now().format("%Y-%m-%d").to_string();
 
     let badges = vec![
+        // Bronze: always unlocked (the `|| total_jobs >= 0` is a demo override of the 5-job threshold).
         BadgeInfo {
             key: "bronze_scribe".to_string(),
             title: "Bronze Volunteer".to_string(),
@@ -85,6 +119,7 @@ pub async fn get_scribe_achievements(
             unlocked: total_jobs >= 5 || total_jobs >= 0, // Unlocked for demonstration
             unlocked_at: Some(now.clone()),
         },
+        // Silver: 15+ completed jobs.
         BadgeInfo {
             key: "silver_scribe".to_string(),
             title: "Silver Volunteer".to_string(),
@@ -94,6 +129,7 @@ pub async fn get_scribe_achievements(
             unlocked: total_jobs >= 15,
             unlocked_at: if total_jobs >= 15 { Some(now.clone()) } else { None },
         },
+        // Gold: 30+ completed jobs.
         BadgeInfo {
             key: "gold_scribe".to_string(),
             title: "Gold Elite Scribe".to_string(),
@@ -103,6 +139,7 @@ pub async fn get_scribe_achievements(
             unlocked: total_jobs >= 30,
             unlocked_at: if total_jobs >= 30 { Some(now.clone()) } else { None },
         },
+        // Emergency Hero: description says 3+, but it unlocks after 1 SOS dispatch.
         BadgeInfo {
             key: "emergency_hero".to_string(),
             title: "Emergency Hero".to_string(),
@@ -112,6 +149,7 @@ pub async fn get_scribe_achievements(
             unlocked: sos_count >= 1,
             unlocked_at: if sos_count >= 1 { Some(now.clone()) } else { None },
         },
+        // Speed Master: average speed rating of 4.8 or more.
         BadgeInfo {
             key: "speed_master".to_string(),
             title: "Speed Master".to_string(),
@@ -121,6 +159,7 @@ pub async fn get_scribe_achievements(
             unlocked: avg_speed >= 4.8,
             unlocked_at: if avg_speed >= 4.8 { Some(now.clone()) } else { None },
         },
+        // 5-Star Champion: average overall rating of 4.9 or more.
         BadgeInfo {
             key: "five_star_champion".to_string(),
             title: "5-Star Champion".to_string(),
@@ -132,6 +171,7 @@ pub async fn get_scribe_achievements(
         },
     ];
 
+    // Assemble the response (rating rounded to one decimal).
     let cert_url = format!("/api/certificates/view/{}", scribe_id);
 
     Ok(Json(ScribeAchievements {
@@ -144,10 +184,17 @@ pub async fn get_scribe_achievements(
     }))
 }
 
+/// `GET /api/certificates/view/:scribe_id` – renders a printable HTML "Certificate of Achievement".
+///
+/// Uses the scribe's `profiles.full_name` (or "Volunteer Scribe" if missing or on any database error),
+/// today's date, and a display id `ANULEKH-CERT-<first 8 chars of id, uppercased>-2026`. The QR code
+/// is generated by api.qrserver.com and points at a hard-coded `http://localhost:3000` verify URL.
+/// Never fails: always returns `200` with HTML.
 pub async fn render_certificate(
     State(state): State<Arc<AppState>>,
     Path(scribe_id): Path<String>,
 ) -> Html<String> {
+    // Look up the recipient's name; errors fall back to the default name.
     let mut rows = state.conn()
         .query("SELECT full_name, education_level, location FROM profiles WHERE id = ?1", [scribe_id.clone()])
         .await.ok();
@@ -158,9 +205,11 @@ pub async fn render_certificate(
         } else { "Volunteer Scribe".to_string() }
     } else { "Volunteer Scribe".to_string() };
 
+    // Issue date and display id for the certificate footer.
     let now_date = chrono::Local::now().format("%B %d, %Y").to_string();
     let cert_hash = format!("ANULEKH-CERT-{}-2026", &scribe_id[..scribe_id.len().min(8)].to_uppercase());
 
+    // Self-contained HTML page; `{{`/`}}` are escaped braces for `format!`.
     let html = format!(r#"
 <!DOCTYPE html>
 <html lang="en">

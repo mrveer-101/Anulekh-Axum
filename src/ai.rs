@@ -1,3 +1,15 @@
+//! AI hall-ticket parsing with Google Gemini: `POST /api/ai/parse-hall-ticket`.
+//!
+//! The student app uploads a photo or PDF of an exam hall ticket / admit card (base64), and
+//! [`parse_hall_ticket`] asks Gemini ([`GEMINI_MODEL`]) to extract the exam fields as JSON
+//! ([`ParsedHallTicket`]) so the request form can be pre-filled. English, Hindi and Gujarati
+//! documents are handled by the prompt ([`EXTRACTION_PROMPT`]).
+//!
+//! Environment variables:
+//! - `GEMINI_API_KEY` – required; a missing or blank key returns `500`.
+//!
+//! No database tables are touched and the uploaded file is not stored.
+
 use axum::{response::{IntoResponse, Response}, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,8 +24,10 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Gemini model used for extraction (called through the `v1beta` `generateContent` API).
 const GEMINI_MODEL: &str = "gemini-2.5-flash";
 
+/// Request body of `POST /api/ai/parse-hall-ticket`.
 #[derive(Deserialize)]
 pub struct ParseHallTicketRequest {
     /// Base64-encoded file contents (no data: URI prefix).
@@ -22,17 +36,27 @@ pub struct ParseHallTicketRequest {
     pub mime_type: String,
 }
 
+/// Fields extracted from the hall ticket; each is `null` when Gemini could not read it.
+/// Returned to the client as-is (also the JSON shape Gemini is asked to produce).
 #[derive(Serialize, Deserialize)]
 pub struct ParsedHallTicket {
+    /// Exam subject / paper name (the first paper if several are listed).
     pub subject: Option<String>,
+    /// Exam sitting date as `DD/MM/YYYY` and start time as `HH:MM AM/PM`.
     pub exam_date: Option<String>,
     pub exam_time: Option<String>,
+    /// Exam centre name and address in one string.
     pub exam_venue: Option<String>,
+    /// `"School"`, `"College"` or `"Competitive"`, plus the matching sub-category (or the exact exam name
+    /// printed on the ticket for other competitive / government exams).
     pub exam_type: Option<String>,
     pub exam_sub_topic: Option<String>,
+    /// Candidate's full name as printed.
     pub student_name: Option<String>,
 }
 
+/// Instructions sent to Gemini alongside the file: which fields to extract, their formats, how to
+/// classify `exam_type` / `exam_sub_topic`, and to reply with a bare JSON object only.
 const EXTRACTION_PROMPT: &str = r#"You are analyzing a student's exam hall ticket / admit card (image or PDF). It may be printed in English, Hindi, or Gujarati (or a mix), and the fields are often laid out in tables. Read all languages present and translate/transliterate extracted values into English.
 
 Extract the following fields and return ONLY a JSON object with exactly these keys:
@@ -47,9 +71,15 @@ Extract the following fields and return ONLY a JSON object with exactly these ke
 }
 If a field is not present or you cannot read it confidently, use null for that field. Do not include any explanation, markdown, or text outside the JSON object."#;
 
+/// `POST /api/ai/parse-hall-ticket` – extracts exam details from an uploaded hall ticket.
+///
+/// Errors (all as `{ "error": "..." }`): `500` if `GEMINI_API_KEY` is missing or blank; `502 Bad Gateway`
+/// if Gemini cannot be reached, rejects the request, keeps returning 503 after 3 attempts, or replies
+/// with text that is not valid [`ParsedHallTicket`] JSON.
 pub async fn parse_hall_ticket(
     Json(payload): Json<ParseHallTicketRequest>,
 ) -> Result<Json<ParsedHallTicket>, ApiError> {
+    // The API key must be configured on the server.
     let api_key = std::env::var("GEMINI_API_KEY")
         .map_err(|_| ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "GEMINI_API_KEY configuration env variable is missing".to_string()))?;
 
@@ -57,6 +87,7 @@ pub async fn parse_hall_ticket(
         return Err(ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "GEMINI_API_KEY is not configured on the server".to_string()));
     }
 
+    // Build the Gemini request: prompt + inline file, JSON-only output, low temperature for stable extraction.
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
         GEMINI_MODEL
@@ -101,6 +132,7 @@ pub async fn parse_hall_ticket(
             break;
         }
 
+        // Non-success reply: retry only on 503 (with 800 ms, then 1600 ms backoff); anything else fails now.
         let status = res.status();
         let error_body = res.text().await.unwrap_or_default();
         last_error = format!("Gemini API rejected request: {}", error_body);
@@ -112,6 +144,7 @@ pub async fn parse_hall_ticket(
         return Err(ApiError(axum::http::StatusCode::BAD_GATEWAY, last_error));
     }
 
+    // Gemini returns the JSON object as text in the first candidate's first part; parse it into our struct.
     let response_json = response_json.ok_or(ApiError(axum::http::StatusCode::BAD_GATEWAY, last_error))?;
 
     let text = response_json["candidates"][0]["content"]["parts"][0]["text"]
