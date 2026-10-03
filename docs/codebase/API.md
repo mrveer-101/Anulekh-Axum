@@ -68,4 +68,4 @@ Response: `{ "data": [rows] }`, or `{ "data": row | null }` when `single` is tru
 `R2_BUCKET_NAME`, `R2_PUBLIC_DOMAIN`, `LATEST_VERSION`, `LATEST_VERSION_CODE`, `MIN_SUPPORTED_VERSION(_CODE)`,
 `FORCE_UPDATE`, `PLAY_STORE_URL`, `MARKET_URL`. Use `DATABASE_URL=local.db` for development.
 
-Data model: see `Anulekh-Native/docs/codebase/05-data-model.md` and `schema.sql`.
+Data model: see `Anulekh-Native/docs/codebase/DATA.md` and `schema.sql`.
