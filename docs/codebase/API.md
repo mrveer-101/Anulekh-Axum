@@ -7,12 +7,12 @@ The backend serves the mobile/web app, the admin panel and integrations. Every s
 
 | Module | Responsibility |
 |---|---|
-| `main.rs` | Builds `AppState` (database, OTP store, admin sessions), runs migrations, registers all routes, serves `/uploads/*` and the logo. |
+| `main.rs` | Builds `AppState` (database, OTP store, admin sessions, pending local uploads, upload rate limit), runs migrations, sets CORS (`CORS_ORIGINS`), registers all routes, serves public `/uploads/*` (local dev) and the logo. |
 | `db.rs` | Connects to Turso (`libsql://…`) or a local SQLite file (`DATABASE_URL`), runs `schema.sql` plus additive column migrations, keeps remote connections warm. |
 | `query.rs` | `POST /api/query` — the generic, Supabase-style data endpoint the app uses for almost all reads/writes. |
 | `auth.rs` | Sign-up/sign-in (email, phone or username), OTP flows (currently paused), forgot/reset password, Google sign-in, account deletion. |
 | `admin.rs`, `admin_auth.rs`, `admin.html` | Admin panel UI and API (users, verification, requests, applications, tickets, stats); cookie session login using `ADMIN_USERNAME`/`ADMIN_PASSWORD`. |
-| `storage.rs` | Media uploads: Cloudflare R2 presigned URLs, or base64 upload to local `uploads/` when R2 isn't configured. |
+| `storage.rs` | Direct media uploads: checks each request against `RULES` (kind → allowed types, max size, public/private bucket), signs a 15-min R2 PUT link with type + size, admin-only view links for private files; local-disk stand-in when R2 isn't configured. |
 | `matching.rs` | `POST /api/recommendations` — ranks scribes for a request (language, location, availability, ratings). |
 | `sos.rs` | City SOS reserve pool and SOS claim. |
 | `achievements.rs` | Scribe badges and HTML certificates. |
@@ -57,7 +57,11 @@ Response: `{ "data": [rows] }`, or `{ "data": row | null }` when `single` is tru
 | `POST /api/support/create` | `admin` | Create support ticket |
 | `POST /api/ai/parse-hall-ticket` | `ai` | Hall-ticket parsing |
 | `POST /api/notifications/whatsapp` | `whatsapp` | Send WhatsApp message |
-| `POST /api/storage/presigned-url`, `/api/storage/upload`, `GET /uploads/*path` | `storage`, `main` | Media |
+| `POST /api/storage/presigned-url` | `storage` | Upload link: body `{kind, content_type, size_bytes, user_id}` → `{upload_url, file_key, public_url \| null, storage_type, content_type, private}` |
+| `PUT /api/storage/upload-direct?key=` | `storage` | Local development only (404 when R2 is set): accepts one issued key, exact type + size |
+| `GET /api/admin/private-file?key=` | `storage` | Admin session required → 5-min signed R2 link (or local file) for `proof` / `ticket` files |
+| `POST /api/storage/upload` | `storage` | Legacy base64 upload — disabled unless `ALLOW_BASE64_UPLOAD=1` |
+| `GET /uploads/*path` | `main` | Public local files (development) |
 | `GET /api/system/version` | `version` | App update info |
 | `GET /logo.png`, `/api/logo.png` | `main` | Brand logo |
 
@@ -65,7 +69,7 @@ Response: `{ "data": [rows] }`, or `{ "data": row | null }` when `single` is tru
 
 `DATABASE_URL`, `TURSO_AUTH_TOKEN`, `PORT`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SMTP_PASSWORD`,
 `TWILIO_*`, `ULTRAMSG_*`, `GEMINI_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
-`R2_BUCKET_NAME`, `R2_PUBLIC_DOMAIN`, `LATEST_VERSION`, `LATEST_VERSION_CODE`, `MIN_SUPPORTED_VERSION(_CODE)`,
+`R2_BUCKET_NAME`, `R2_PRIVATE_BUCKET_NAME`, `R2_PUBLIC_DOMAIN`, `CORS_ORIGINS`, `ALLOW_BASE64_UPLOAD`, `LATEST_VERSION`, `LATEST_VERSION_CODE`, `MIN_SUPPORTED_VERSION(_CODE)`,
 `FORCE_UPDATE`, `PLAY_STORE_URL`, `MARKET_URL`. Use `DATABASE_URL=local.db` for development.
 
 Data model: see `Anulekh-Native/docs/codebase/DATA.md` and `schema.sql`.

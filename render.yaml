@@ -22,6 +22,25 @@ services:
         sync: false
       - key: TWILIO_PHONE_NUMBER
         sync: false
+      # Admin panel login and direct media uploads (docs/plans/APL.md in Anulekh-Native).
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PRIVATE_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_DOMAIN
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
     disk:
       name: sqlite-data
       mountPath: /app/data

@@ -124,6 +124,12 @@ pub async fn run_migrations(db: &DbEngine) {
         "ALTER TABLE chat_messages ADD COLUMN message_type TEXT DEFAULT 'text'",
         "ALTER TABLE chat_messages ADD COLUMN media_url TEXT",
         "ALTER TABLE chat_messages ADD COLUMN media_duration INTEGER DEFAULT 0",
+        // Direct-to-R2 media (docs/plans/APL.md): storage key, type and size of the attached file.
+        "ALTER TABLE chat_messages ADD COLUMN file_key TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN mime_type TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN size_bytes INTEGER",
+        // Profile photo (public R2 URL), so it shows on every device.
+        "ALTER TABLE profiles ADD COLUMN avatar_url TEXT",
     ];
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {

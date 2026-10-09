@@ -24,10 +24,10 @@
 //! - `DATABASE_URL`, `TURSO_AUTH_TOKEN` – see `db.rs`.
 //! - Module-specific variables are documented in each module's header.
 //!
-//! CORS is fully open (any origin, method and header) so both the Android APK
-//! and the web build can call the API.
+//! CORS: browsers are limited to the origins in `CORS_ORIGINS` (comma-separated) when it is set;
+//! otherwise any origin is allowed. Phone apps are not affected by CORS.
 
-use axum::{routing::{get, post}, Router};
+use axum::{routing::{get, post, put}, Router};
 use tower_http::cors::{Any, CorsLayer};
 use std::sync::Arc;
 
@@ -63,6 +63,11 @@ pub struct AppState {
     /// Set of valid admin session tokens (random UUIDs issued by `admin_auth::login`).
     /// Tokens never expire on the server side; they are removed only on logout or restart.
     pub admin_sessions: Mutex<HashSet<String>>,
+    /// Local-development uploads waiting for their PUT, keyed by file key.
+    /// Value = (content type, exact size, private?, issued at). See `storage::upload_direct`.
+    pub pending_uploads: Mutex<HashMap<String, (String, u64, bool, Instant)>>,
+    /// Upload-link rate limit: client IP → (window start, requests in window).
+    pub upload_hits: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
 impl AppState {
@@ -89,35 +94,25 @@ async fn get_logo() -> impl axum::response::IntoResponse {
     (headers, include_bytes!("assets/logo.png").as_ref())
 }
 
-/// `GET /uploads/*path` – serves files saved to the local `uploads/` folder.
+/// `GET /uploads/*path` – serves public files saved to the local `uploads/` folder.
 ///
-/// This is only used when Cloudflare R2 is not configured: `storage::upload_base64`
-/// then writes files to disk and returns `/uploads/<folder>/<file>` URLs.
-/// The `Content-Type` is guessed from the file extension (jpg/jpeg, png, pdf,
-/// m4a, mp3; anything else is `application/octet-stream`).
+/// Only used when Cloudflare R2 is not configured (local development): uploads made through
+/// `storage::upload_direct` land here. Private files live in `uploads-private/` and are never
+/// served by this route. The `Content-Type` comes from the file extension.
 /// Returns `404 File not found` if the file cannot be read. No authentication.
 async fn get_uploaded_file(
     axum::extract::Path(path): axum::extract::Path<String>,
 ) -> impl axum::response::IntoResponse {
     use axum::response::IntoResponse;
-    // Strip ".." sequences so a request cannot escape the uploads/ directory.
-    let clean_path = path.replace("..", "");
+    // Only plain relative paths (no "..", no leading "/") inside the public uploads/ folder.
+    if !storage::is_safe_public_path(&path) {
+        return (axum::http::StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+    let clean_path = path;
     let full_path = std::path::Path::new("uploads").join(&clean_path);
     if let Ok(bytes) = tokio::fs::read(&full_path).await {
-        // Pick a Content-Type from the file extension.
-        let content_type = if clean_path.ends_with(".jpg") || clean_path.ends_with(".jpeg") {
-            "image/jpeg"
-        } else if clean_path.ends_with(".png") {
-            "image/png"
-        } else if clean_path.ends_with(".pdf") {
-            "application/pdf"
-        } else if clean_path.ends_with(".m4a") {
-            "audio/m4a"
-        } else if clean_path.ends_with(".mp3") {
-            "audio/mpeg"
-        } else {
-            "application/octet-stream"
-        };
+        // Content-Type from the file extension (shared with the storage module).
+        let content_type = storage::mime_for_path(&clean_path);
 
         (
             [
@@ -171,13 +166,26 @@ async fn async_main() {
         db,
         otps: Mutex::new(HashMap::new()),
         admin_sessions: Mutex::new(HashSet::new()),
+        pending_uploads: Mutex::new(HashMap::new()),
+        upload_hits: Mutex::new(HashMap::new()),
     });
 
-    // CORS: allow all origins so APK + Web browser both connect
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    // CORS: phone apps don't use CORS; browsers do. `CORS_ORIGINS` (comma-separated) limits browser
+    // access to our own sites. Unset = allow any origin (development / until production is configured).
+    let cors = match std::env::var("CORS_ORIGINS") {
+        Ok(list) if !list.trim().is_empty() => {
+            let origins: Vec<axum::http::HeaderValue> = list
+                .split(',')
+                .filter_map(|o| o.trim().parse().ok())
+                .collect();
+            tracing::info!("🔒 CORS limited to {} origin(s)", origins.len());
+            CorsLayer::new().allow_origin(origins).allow_methods(Any).allow_headers(Any)
+        }
+        _ => {
+            tracing::warn!("⚠️ CORS_ORIGINS not set — any website may call this API");
+            CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any)
+        }
+    };
 
     // Route table. Only the admin endpoints that call `admin_auth::verify_admin`
     // require a session token; every other route is public.
@@ -229,7 +237,14 @@ async fn async_main() {
         // File storage (Cloudflare R2, or local uploads/ folder as a fallback)
         .route("/uploads/*path",               get(get_uploaded_file))
         .route("/api/storage/presigned-url",   post(storage::get_presigned_url))
-        .route("/api/storage/upload",          post(storage::upload_base64))
+        // Local-development upload target (R2 stand-in); bodies up to 25 MB.
+        .route("/api/storage/upload-direct",   put(storage::upload_direct)
+            .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024)))
+        // Legacy base64 upload: disabled unless ALLOW_BASE64_UPLOAD=1; bodies up to 7 MB (~5 MB file).
+        .route("/api/storage/upload",          post(storage::upload_base64)
+            .layer(axum::extract::DefaultBodyLimit::max(7 * 1024 * 1024)))
+        // Admin-only view link for private files (ID proofs, support screenshots).
+        .route("/api/admin/private-file",      get(storage::get_private_file))
         // Mobile app version / forced-update check
         .route("/api/system/version",          get(version::get_app_version))
         .layer(cors)

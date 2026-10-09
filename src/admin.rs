@@ -17,8 +17,8 @@
 //! - `POST /api/support/create`           – [`create_ticket`]: used by the mobile app (public).
 //!
 //! Authentication: every `/api/admin/*` handler here calls
-//! `admin_auth::verify_admin` first **except [`get_users`]**, which currently
-//! has no check. [`index`] and [`create_ticket`] are public by design.
+//! `admin_auth::verify_admin` first (including [`get_users`]).
+//! [`index`] and [`create_ticket`] are public by design.
 //!
 //! Tables: `users`, `profiles`, `exam_requests`, `assignment_requests`,
 //! `scribe_applications`, `support_tickets`.
@@ -127,11 +127,13 @@ pub async fn index() -> impl IntoResponse {
 /// `GET /api/admin/users` – lists every user with their profile details
 /// (including Aadhaar number and document URLs) as a JSON array of [`AdminUser`].
 ///
-/// Note: unlike the other admin endpoints this handler does not call
-/// `admin_auth::verify_admin`, so it is currently reachable without logging in.
+/// Requires a logged-in admin (`admin_auth::verify_admin`), like the other admin endpoints —
+/// the result contains Aadhaar numbers and ID-proof references.
 pub async fn get_users(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<AdminUser>>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
     // LEFT JOIN so users without a profile row are still listed.
     let mut rows = state.db
         .query(

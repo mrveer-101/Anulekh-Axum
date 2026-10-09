@@ -4,3 +4,7 @@
 /local.db-journal
 # .env
 .DS_Store
+
+# Local-development upload folders (R2 stand-in). uploads-private holds ID proofs — never commit.
+/uploads/
+/uploads-private/

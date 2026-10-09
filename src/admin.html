@@ -1805,7 +1805,7 @@
     // ══════════════════════════════════
     // PROFILE VERIFY
     // ══════════════════════════════════
-    let currentProfileFilter = 'all';
+    // currentProfileFilter is declared with the other filters near the top of this script.
     let currentProfileStatusFilter = 'unverified';
 
     function filterProfiles(type) {
@@ -1883,7 +1883,7 @@
             ${fields.map(([k, v]) => `
               <div class="field-row">
                 <span class="field-label">${k}</span>
-                <span class="field-value">${v}</span>
+                <span class="field-value">${fieldValue(v)}</span>
               </div>
             `).join('')}
           </div>
@@ -2253,7 +2253,20 @@
       lucide.createIcons();
     }
 
+    // Private files (ID proofs, support screenshots) are stored as "r2p:<key>". They are opened through
+    // /api/admin/private-file, which checks the admin session and returns a 5-minute view link.
+    function privateFileUrl(value) {
+      return '/api/admin/private-file?key=' + encodeURIComponent(value);
+    }
+    function fieldValue(v) {
+      if (typeof v === 'string' && v.startsWith('r2p:')) {
+        return `<a href="${privateFileUrl(v)}" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 underline font-bold">Open document ↗</a>`;
+      }
+      return v;
+    }
+
     function viewAttachment(imgData) {
+      if (typeof imgData === 'string' && imgData.startsWith('r2p:')) imgData = privateFileUrl(imgData);
       document.getElementById('modal-title').textContent = "Ticket Attachment";
       document.getElementById('modal-content').innerHTML = `
         <div class="flex justify-center p-4">
