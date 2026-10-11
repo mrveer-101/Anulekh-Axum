@@ -1,9 +1,40 @@
+//! Admin dashboard: the HTML page plus the JSON endpoints it uses.
+//!
+//! Routes served:
+//! - `GET  /`                             – [`index`]: the dashboard page (`src/admin.html`).
+//! - `GET  /api/admin/users`              – [`get_users`]: all users joined with profiles.
+//! - `GET  /api/admin/requests`           – [`get_requests`]: exam + assignment requests with their applications.
+//! - `POST /api/admin/verify-scribe`      – [`verify_scribe`]: approve a scribe.
+//! - `POST /api/admin/delete-user`        – [`delete_user`]
+//! - `POST /api/admin/delete-request`     – [`delete_request`]
+//! - `POST /api/admin/modify-request`     – [`modify_request`]: edit exam details.
+//! - `GET  /api/admin/tickets`            – [`get_tickets`]
+//! - `POST /api/admin/resolve-ticket`     – [`resolve_ticket`]
+//! - `POST /api/admin/delete-ticket`      – [`delete_ticket`]
+//! - `GET  /api/admin/applications`       – [`get_applications`]
+//! - `POST /api/admin/delete-application` – [`delete_application`]
+//! - `GET  /api/admin/stats`              – [`get_stats`]: platform KPIs.
+//! - `POST /api/support/create`           – [`create_ticket`]: used by the mobile app (public).
+//!
+//! Authentication: every `/api/admin/*` handler here calls
+//! `admin_auth::verify_admin` first (including [`get_users`]).
+//! [`index`] and [`create_ticket`] are public by design.
+//!
+//! Tables: `users`, `profiles`, `exam_requests`, `assignment_requests`,
+//! `scribe_applications`, `support_tickets`.
+//!
+//! Errors are returned as `(StatusCode, String)`; DB failures are `500` with the
+//! libsql error message.
+
 use axum::{extract::State, http::HeaderMap, Json};
 use axum::response::Html;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use crate::{AppState, admin_auth};
 
+/// One row of the admin "Users" table: a `users` row joined with its `profiles`
+/// row (profile fields are `null` when the user has no profile).
+/// Document fields (`*_proof`, `*_certificate`) hold uploaded file URLs.
 #[derive(Serialize)]
 pub struct AdminUser {
     pub id: String,
@@ -25,42 +56,63 @@ pub struct AdminUser {
     pub availability_slots: Option<String>,
 }
 
+/// One request in the admin "Requests" view. Exam requests and assignment
+/// requests are merged into this single shape; for assignments several exam
+/// fields are reused (see the per-field notes) and the exam-only fields are `null`.
 #[derive(Serialize)]
 pub struct AdminRequest {
+    /// Row id in `exam_requests` or `assignment_requests` (ids can collide across the two; use `type`).
     pub id: i64,
     pub student_id: String,
     pub student_name: Option<String>,
+    /// Exam: exam type. Assignment: `academic_level`.
     pub exam_type: Option<String>,
+    /// Exam: exam language. Assignment: always `"Written"`.
     pub exam_language: Option<String>,
+    /// Request status, e.g. `pending`, `matched`, `completed`.
     pub status: Option<String>,
+    /// Id of the assigned scribe, if any.
     pub scribe_id: Option<String>,
     pub subject: Option<String>,
+    /// Exam: exam date. Assignment: `deadline`.
     pub exam_date: Option<String>,
+    /// Exam: venue. Assignment: `description`.
     pub exam_venue: Option<String>,
     pub dob: Option<String>,
+    /// Exam: education grade. Assignment: `assignment_title`.
     pub education_grade: Option<String>,
     pub phone: Option<String>,
     pub emergency_phone: Option<String>,
     pub id_proof: Option<String>,
     pub admit_card_proof: Option<String>,
     pub created_at: Option<String>,
+    /// `"exam"` or `"assignment"` – which table the row came from.
     pub r#type: Option<String>,
+    /// Scribe applications for this request (matched on id and type).
     pub applications: Vec<AdminApplication>,
 }
 
+/// A scribe's application to take a request (`scribe_applications` row).
 #[derive(Serialize, Clone)]
 pub struct AdminApplication {
     pub id: i64,
+    /// Id of the exam or assignment request applied to (see `type`).
     pub request_id: i64,
     pub scribe_id: String,
     pub scribe_name: Option<String>,
     pub status: Option<String>,
     pub created_at: Option<String>,
+    /// `"exam"` or `"assignment"`; defaults to `"exam"` when NULL.
     pub r#type: Option<String>,
 }
 
 use axum::response::IntoResponse;
 
+/// `GET /` – serves the admin dashboard single-page app.
+///
+/// The HTML is compiled into the binary from `src/admin.html` and sent with
+/// no-cache headers so a redeploy is picked up immediately. The page itself
+/// handles login through `/api/admin/login`.
 pub async fn index() -> impl IntoResponse {
     (
         [
@@ -72,9 +124,17 @@ pub async fn index() -> impl IntoResponse {
     )
 }
 
+/// `GET /api/admin/users` – lists every user with their profile details
+/// (including Aadhaar number and document URLs) as a JSON array of [`AdminUser`].
+///
+/// Requires a logged-in admin (`admin_auth::verify_admin`), like the other admin endpoints —
+/// the result contains Aadhaar numbers and ID-proof references.
 pub async fn get_users(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<AdminUser>>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    // LEFT JOIN so users without a profile row are still listed.
     let mut rows = state.db
         .query(
             "SELECT u.id, u.email, p.full_name, p.phone, p.dob, p.aadhar_number, p.verification_status, p.role, p.emergency_phone, p.education_level, p.occupation, p.location, p.disability_type, p.disability_certificate, p.aadhar_image_proof, p.certification_proof, p.availability_slots
@@ -110,11 +170,15 @@ pub async fn get_users(
     Ok(Json(users))
 }
 
+/// `GET /api/admin/requests` – all exam and assignment requests, each with its
+/// scribe applications attached, as a JSON array of [`AdminRequest`].
+/// Requires an admin session.
 pub async fn get_requests(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<AdminRequest>>, (axum::http::StatusCode, String)> {
     admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    // 1. Load exam requests.
     let mut req_rows = state.db
         .query(
             "SELECT id, student_id, student_name, exam_type, exam_language, status, scribe_id, \
@@ -151,6 +215,7 @@ pub async fn get_requests(
     }
 
     // Query assignments
+    // 2. Load assignment requests and map their columns onto the exam-shaped struct.
     let mut assign_rows = state.db
         .query(
             "SELECT id, student_id, student_name, subject, assignment_title, description, \
@@ -184,6 +249,7 @@ pub async fn get_requests(
         });
     }
 
+    // 3. Load all scribe applications once.
     let mut app_rows = state.db
         .query(
             "SELECT id, request_id, scribe_id, scribe_name, status, created_at, type FROM scribe_applications",
@@ -205,6 +271,8 @@ pub async fn get_requests(
         });
     }
 
+    // 4. Attach applications to their request in memory; both the id and the
+    //    type must match, because exam and assignment ids come from different tables.
     for req in &mut requests {
         let req_type = req.r#type.as_deref().unwrap_or("exam");
         req.applications = applications
@@ -217,11 +285,18 @@ pub async fn get_requests(
     Ok(Json(requests))
 }
 
+/// Body of `POST /api/admin/verify-scribe`.
 #[derive(Deserialize)]
 pub struct VerifyScribeRequest {
+    /// User id of the scribe to approve.
     pub id: String,
 }
 
+/// `POST /api/admin/verify-scribe` – sets `profiles.verification_status = 'approved'`.
+///
+/// If the user has no profile row yet, one is created with their email as
+/// `full_name` and status `approved` (insert errors are ignored).
+/// Requires an admin session. Returns `{ "success": true }`.
 pub async fn verify_scribe(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -259,11 +334,17 @@ pub async fn verify_scribe(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// Body of `POST /api/admin/delete-user`.
 #[derive(Deserialize)]
 pub struct DeleteUserRequest {
+    /// User id to delete.
     pub id: String,
 }
 
+/// `POST /api/admin/delete-user` – deletes the `users` row and then the `profiles` row.
+///
+/// Unlike `auth::delete_account`, related requests, applications, chats and
+/// notifications are left in place. Requires an admin session.
 pub async fn delete_user(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -283,12 +364,18 @@ pub async fn delete_user(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// Body of `POST /api/admin/delete-request`.
 #[derive(Deserialize)]
 pub struct DeleteRequestPayload {
+    /// Request id in the table selected by `type`.
     pub id: i64,
+    /// `"assignment"` for `assignment_requests`; anything else (or absent) means `exam_requests`.
     pub r#type: Option<String>,
 }
 
+/// `POST /api/admin/delete-request` – deletes an exam or assignment request and
+/// the scribe applications of the same type that point at it.
+/// Requires an admin session.
 pub async fn delete_request(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -328,8 +415,11 @@ pub async fn delete_request(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// Body of `POST /api/admin/modify-request`. All fields are required and overwrite
+/// the existing values.
 #[derive(Deserialize)]
 pub struct ModifyRequestPayload {
+    /// `exam_requests.id` to edit.
     pub id: i64,
     pub subject: String,
     pub exam_date: String,
@@ -338,6 +428,8 @@ pub struct ModifyRequestPayload {
     pub exam_type: String,
 }
 
+/// `POST /api/admin/modify-request` – edits the core details of an **exam**
+/// request (assignment requests cannot be edited here). Requires an admin session.
 pub async fn modify_request(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -355,6 +447,7 @@ pub async fn modify_request(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// A `support_tickets` row as shown in the admin "Tickets" view.
 #[derive(Serialize)]
 pub struct SupportTicket {
     pub id: i64,
@@ -368,6 +461,7 @@ pub struct SupportTicket {
     pub created_at: Option<String>,
 }
 
+/// `GET /api/admin/tickets` – all support tickets, newest first. Requires an admin session.
 pub async fn get_tickets(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -399,11 +493,14 @@ pub async fn get_tickets(
     Ok(Json(tickets))
 }
 
+/// Body of `POST /api/admin/resolve-ticket`.
 #[derive(Deserialize)]
 pub struct ResolveTicketPayload {
+    /// Ticket id.
     pub id: i64,
 }
 
+/// `POST /api/admin/resolve-ticket` – marks a ticket `resolved`. Requires an admin session.
 pub async fn resolve_ticket(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -418,11 +515,14 @@ pub async fn resolve_ticket(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// Body of `POST /api/admin/delete-ticket`.
 #[derive(Deserialize)]
 pub struct DeleteTicketPayload {
+    /// Ticket id.
     pub id: i64,
 }
 
+/// `POST /api/admin/delete-ticket` – permanently deletes a ticket. Requires an admin session.
 pub async fn delete_ticket(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -437,16 +537,26 @@ pub async fn delete_ticket(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// Body of `POST /api/support/create` (sent by the mobile app).
 #[derive(Deserialize)]
 pub struct CreateTicketPayload {
+    /// Id of the user raising the ticket.
     pub user_id: String,
+    /// Contact email.
     pub email: String,
+    /// Contact phone.
     pub phone: String,
+    /// Category chosen in the app.
     pub issue_type: String,
+    /// Free-text description of the problem.
     pub description: String,
+    /// Optional URL of an uploaded screenshot.
     pub reference_image: Option<String>,
 }
 
+/// `POST /api/support/create` – stores a new support ticket with status
+/// `pending` and the server's local time as `created_at`.
+/// Public endpoint (no admin session needed). Returns `{ "success": true }`.
 pub async fn create_ticket(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<CreateTicketPayload>,
@@ -463,6 +573,7 @@ pub async fn create_ticket(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+/// A scribe application plus the subject and student name of the request it targets.
 #[derive(Serialize)]
 pub struct AdminApplicationWithRequest {
     pub id: i64,
@@ -476,11 +587,15 @@ pub struct AdminApplicationWithRequest {
     pub student_name: Option<String>,
 }
 
+/// `GET /api/admin/applications` – all scribe applications, newest first.
+/// Requires an admin session.
 pub async fn get_applications(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<AdminApplicationWithRequest>>, (axum::http::StatusCode, String)> {
     admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    // Join each application to exam_requests or assignment_requests depending on
+    // its `type` (NULL counts as exam), then COALESCE the subject / student name.
     let mut rows = state.db
         .query(
             "SELECT a.id, a.request_id, a.scribe_id, a.scribe_name, a.status, a.created_at, a.type, \
@@ -513,11 +628,15 @@ pub async fn get_applications(
     Ok(Json(apps))
 }
 
+/// Body of `POST /api/admin/delete-application`.
 #[derive(Deserialize)]
 pub struct DeleteApplicationPayload {
+    /// `scribe_applications.id` to delete.
     pub id: i64,
 }
 
+/// `POST /api/admin/delete-application` – deletes one scribe application.
+/// Requires an admin session.
 pub async fn delete_application(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

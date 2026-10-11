@@ -1,35 +1,60 @@
+//! Scribe recommendations for a student's request: `POST /api/recommendations`.
+//!
+//! [`recommend_scribes`] scores every scribe profile against the request's location, language and
+//! academic level plus their review ratings, and returns them sorted best match first.
+//!
+//! Score (0–100, one decimal):
+//! - location 35% – exact match 100, substring either way 85, a shared word (3+ letters) 65, else 30;
+//! - language 25% – 100 if the scribe's `languages` contains the requested language, else 50;
+//! - education 20% – 100 if `education_level` contains the requested level, else 70;
+//! - rating 20% – average `rating_overall` / 5 × 100 (5.0 assumed when a scribe has no reviews);
+//! - +10 bonus when `verification_status = 'approved'`, then capped at 100.
+//!
+//! Tables read: `profiles` (all rows with `role = 'scribe'`, whatever their verification status) and
+//! `scribe_reviews`. Nothing is written. No environment variables are read.
+
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use crate::AppState;
 
+/// Request body of `POST /api/recommendations`. Missing or empty criteria get the base score.
 #[derive(Deserialize)]
 pub struct RecommendRequest {
+    /// Matching criteria (compared case-insensitively).
     pub location: Option<String>,
     pub language: Option<String>,
     pub academic_level: Option<String>,
+    /// Accepted but not used in scoring.
     #[allow(dead_code)]
     pub subject: Option<String>,
     #[allow(dead_code)]
     pub request_type: Option<String>, // "exam" | "assignment"
 }
 
+/// One scored scribe in the response's `data` array.
 #[derive(Serialize)]
 pub struct ScribeRecommendation {
+    /// Profile fields; empty values are replaced with display defaults ("Volunteer Scribe", "Undergraduate", ...).
     pub id: String,
     pub full_name: String,
     pub education_level: String,
     pub languages: String,
     pub location: String,
     pub occupation: String,
+    /// Raw `profiles.verification_status` (e.g. `"approved"`, `"unverified"`).
     pub verification_status: String,
+    /// Composite match score, 0–100 with one decimal.
     pub match_score: f64,
+    /// Average overall rating (5.0 when unreviewed) and number of reviews.
     pub rating_avg: f64,
     pub reviews_count: i64,
+    /// Per-category rating averages.
     pub rating_breakdown: RatingBreakdown,
 }
 
+/// Average of each `scribe_reviews` rating column for one scribe, rounded to one decimal.
 #[derive(Serialize)]
 pub struct RatingBreakdown {
     pub punctuality: f64,
@@ -39,6 +64,7 @@ pub struct RatingBreakdown {
     pub overall: f64,
 }
 
+/// Returns the named column of `row` as a string, or `""` if the column is missing or not TEXT.
 fn get_text(row: &libsql::Row, col_name: &str) -> String {
     for i in 0..row.column_count() {
         if row.column_name(i).unwrap_or("") == col_name {
@@ -53,6 +79,10 @@ fn get_text(row: &libsql::Row, col_name: &str) -> String {
     "".to_string()
 }
 
+/// `POST /api/recommendations` – returns `{ "data": [ScribeRecommendation...], "count": n }`.
+///
+/// A failed profile query returns `500`; a failed review query is ignored (everyone gets the
+/// default 5.0 rating).
 pub async fn recommend_scribes(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<RecommendRequest>,
@@ -66,6 +96,7 @@ pub async fn recommend_scribes(
     let review_sql = "SELECT scribe_id, rating_punctuality, rating_communication, rating_speed, rating_behavior, rating_overall FROM scribe_reviews";
     let mut review_rows = state.db.query(review_sql, ()).await.ok();
 
+    // Per-scribe sums of (punctuality, communication, speed, behavior, overall, review count).
     let mut review_map: std::collections::HashMap<String, (f64, f64, f64, f64, f64, i64)> = std::collections::HashMap::new();
 
     if let Some(ref mut r_rows) = review_rows {
@@ -90,10 +121,12 @@ pub async fn recommend_scribes(
 
     let mut recommendations: Vec<ScribeRecommendation> = vec![];
 
+    // Normalise the request criteria once for case-insensitive comparison.
     let target_loc = payload.location.unwrap_or_default().to_lowercase();
     let target_lang = payload.language.unwrap_or_default().to_lowercase();
     let target_level = payload.academic_level.unwrap_or_default().to_lowercase();
 
+    // Score each scribe.
     while let Ok(Some(row)) = rows.next().await {
         let id: String = get_text(&row, "id");
         let full_name: String = get_text(&row, "full_name");
@@ -157,6 +190,7 @@ pub async fn recommend_scribes(
             composite += 10.0;
         }
 
+        // Round to one decimal after capping at 100.
         let final_match = (composite.min(100.0) * 10.0).round() / 10.0;
 
         recommendations.push(ScribeRecommendation {

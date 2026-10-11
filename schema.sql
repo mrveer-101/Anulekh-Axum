@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     is_sos_registered INTEGER DEFAULT 1,
     sos_dispatch_count INTEGER DEFAULT 0,
     last_sos_dispatched_at TEXT,
-    sos_status TEXT DEFAULT 'available'
+    sos_status TEXT DEFAULT 'available',
+    avatar_url TEXT
 );
 
 CREATE TABLE IF NOT EXISTS scribe_achievements (
@@ -71,7 +72,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     message TEXT NOT NULL, created_at TEXT,
     message_type TEXT DEFAULT 'text',
     media_url TEXT,
-    media_duration INTEGER DEFAULT 0
+    media_duration INTEGER DEFAULT 0,
+    file_key TEXT, mime_type TEXT, size_bytes INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS support_tickets (
