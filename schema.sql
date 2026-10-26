@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS exam_requests (
     exam_venue TEXT, admit_card_proof TEXT,
     is_prebooking TEXT DEFAULT 'no',
     is_emergency TEXT DEFAULT 'no',
+    google_maps_url TEXT,
     private_scribe_id TEXT
 );
 

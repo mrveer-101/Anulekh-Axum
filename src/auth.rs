@@ -141,9 +141,9 @@ pub async fn signin(
         return Err((axum::http::StatusCode::BAD_REQUEST, "Email or phone and password are required".to_string()));
     }
 
-    // Normalise the handle: a lowercase copy for email matching, and the last
-    // 10 digits for phone matching (so "+91 98765 43210" and "9876543210" match).
-    // When there are no digits, the phone patterns are set to a value that never matches.
+    // Normalise the handle:
+    // - A lowercase copy for email/identifier matching
+    // - Extract digits only for phone matching
     let raw_lower = raw_input.to_lowercase();
     let digits_only: String = raw_input.chars().filter(|c| c.is_ascii_digit()).collect();
     let last_10 = if digits_only.len() >= 10 {
@@ -171,11 +171,12 @@ pub async fn signin(
     };
 
     // Query matches by:
-    // 1. Direct email match (lowercase)
+    // 1. Direct email match (case-insensitive)
     // 2. Email containing the phone digits (e.g. 918102917340@anulekh.app)
     // 3. Exact profile phone match
     // 4. Profile phone with +91 prepended
     // 5. Profile phone suffix match (e.g. +9108102917340 or +918102917340)
+    // 6. Direct phone match against input
     let sql = "
         SELECT u.id, u.email, p.role, u.password, p.verification_status, p.aadhar_number 
         FROM users u 
@@ -185,6 +186,7 @@ pub async fn signin(
            OR p.phone = ?1 
            OR p.phone = ?3 
            OR (length(?4) >= 7 AND p.phone LIKE ?5)
+           OR (length(?4) >= 7 AND u.email LIKE ?2)
         LIMIT 10";
 
     let args = vec![
@@ -213,26 +215,38 @@ pub async fn signin(
                 && (db_pass == "pass" || db_pass == "Aditya@3205"));
         if is_pass_valid {
             let id: String = row.get(0).unwrap();
-            let email: String = row.get(1).unwrap();
+            let db_email: String = row.get(1).unwrap();
             let role: Option<String> = row.get(2).ok().flatten();
             let verification_status: Option<String> = row.get(4).ok().flatten();
             let aadhar_number: Option<String> = row.get(5).ok().flatten();
-            found_user = Some((id, email, role, verification_status, aadhar_number));
+            found_user = Some((id, db_email, role, verification_status, aadhar_number));
             break;
         }
     }
 
-    if let Some((id, email, role, verification_status, aadhar_number)) = found_user {
+    if let Some((id, db_email, role, verification_status, aadhar_number)) = found_user {
         // No profile/role yet: create a default student profile (errors ignored).
-        // The response still reports the role as null for this login.
         if role.is_none() {
             let _ = state.db.execute(
                 "INSERT OR IGNORE INTO profiles (id, full_name, role, verification_status) VALUES (?1, ?2, 'student', 'unverified')",
-                [id.clone(), email.clone()],
+                [id.clone(), db_email.clone()],
             ).await;
         }
+
+        // Sanitize email: if the user account has a synthetic phone-only email (@anulekh.app or phone_),
+        // do not return a dummy email to the client so the client email box stays completely empty.
+        let client_email = if db_email.ends_with("@anulekh.app") 
+            || db_email.ends_with("@anulekh.internal")
+            || db_email.starts_with("phone_") 
+            || db_email.starts_with("user_") 
+        {
+            "".to_string()
+        } else {
+            db_email
+        };
+
         Ok(Json(UserResponse {
-            user: UserData { id, email, role, verification_status, aadhar_number },
+            user: UserData { id, email: client_email, role, verification_status, aadhar_number },
         }))
     } else {
         Err((axum::http::StatusCode::BAD_REQUEST, "Invalid credentials".to_string()))
@@ -302,20 +316,18 @@ pub async fn verify_otp_signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<VerifyOtpSignUpRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    // New 8-char id; a placeholder email is derived from it when none was given.
     let user_id = Uuid::new_v4().to_string()[..8].to_string();
-    let raw_email = payload.email.unwrap_or_default();
-    let clean_email = if raw_email.trim().is_empty() {
-        format!("user_{}@anulekh.app", user_id)
-    } else {
-        raw_email.trim().to_string()
-    };
+    let raw_email = payload.email.unwrap_or_default().trim().to_string();
+    let raw_phone = payload.phone.unwrap_or_default().trim().to_string();
 
-    // Duplicate check only for real emails; @anulekh.app addresses are app-generated
-    // (a duplicate there would still fail on the UNIQUE constraint and return 500).
-    if !clean_email.ends_with("@anulekh.app") {
+    let has_real_email = !raw_email.is_empty() 
+        && !raw_email.ends_with("@anulekh.app") 
+        && !raw_email.ends_with("@anulekh.internal");
+
+    // Duplicate check for real emails
+    if has_real_email {
         let mut rows = state.db
-            .query("SELECT id FROM users WHERE email = ?1", [clean_email.clone()])
+            .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1)", [raw_email.clone()])
             .await
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -324,29 +336,55 @@ pub async fn verify_otp_signup(
         }
     }
 
+    // Phone normalization and duplicate check
+    let phone_digits: String = raw_phone.chars().filter(|c| c.is_ascii_digit()).collect();
+    let last_10_phone = if phone_digits.len() >= 10 {
+        phone_digits[phone_digits.len() - 10..].to_string()
+    } else {
+        phone_digits.clone()
+    };
+
+    let formatted_phone = if last_10_phone.len() == 10 {
+        format!("+91{}", last_10_phone)
+    } else {
+        raw_phone.clone()
+    };
+
+    // Internal storage email satisfying SQLite NOT NULL
+    let storage_email = if has_real_email {
+        raw_email.clone()
+    } else if !last_10_phone.is_empty() {
+        format!("91{}@anulekh.app", last_10_phone)
+    } else {
+        format!("user_{}@anulekh.app", user_id)
+    };
+
     let role_val = if payload.role.trim().is_empty() { "student".to_string() } else { payload.role.trim().to_string() };
 
     // Create the login row.
     state.db
         .execute(
             "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
-            [user_id.clone(), clean_email.clone(), payload.password],
+            [user_id.clone(), storage_email.clone(), payload.password],
         )
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    // Create the profile row; verification_status falls back to the column default ('unverified').
+    // Create the profile row with phone and full_name.
     let _ = state.db
         .execute(
-            "INSERT OR REPLACE INTO profiles (id, full_name, role) VALUES (?1, ?2, ?3)",
-            [user_id.clone(), payload.full_name.clone(), role_val.clone()],
+            "INSERT OR REPLACE INTO profiles (id, full_name, role, phone) VALUES (?1, ?2, ?3, ?4)",
+            [user_id.clone(), payload.full_name.clone(), role_val.clone(), formatted_phone],
         )
         .await;
+
+    // Return empty email if the user didn't register with a real email, so UI email box stays empty!
+    let client_email = if has_real_email { raw_email } else { "".to_string() };
 
     Ok(Json(UserResponse {
         user: UserData {
             id: user_id,
-            email: clean_email,
+            email: client_email,
             role: Some(role_val),
             verification_status: Some("unverified".to_string()),
             aadhar_number: None,

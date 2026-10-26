@@ -2,9 +2,19 @@
 /target_local/
 /local.db
 /local.db-journal
-# .env
+# .env and local credentials
+.env
+.env.local
+credentials.local
+creds.local
+*.local
 .DS_Store
 
 # Local-development upload folders (R2 stand-in). uploads-private holds ID proofs — never commit.
 /uploads/
 /uploads-private/
+*.db
+*.db-journal
+agent.md
+
+
