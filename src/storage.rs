@@ -127,21 +127,49 @@ pub struct R2Config {
     pub public_domain: String,
 }
 
-/// Builds the R2 client from the `R2_*` environment variables, or `None` (local-disk mode) when
-/// any of the three credentials is missing or blank.
+/// Builds the object storage client from environment variables (Cloudflare R2, Google Cloud Storage,
+/// Backblaze B2, or any S3-compatible service), or returns `None` (local-disk mode) when credentials
+/// are missing or blank.
 pub fn get_r2_config() -> Option<R2Config> {
-    let account_id = env::var("R2_ACCOUNT_ID").ok().filter(|s| !s.trim().is_empty())?;
-    let access_key = env::var("R2_ACCESS_KEY_ID").ok().filter(|s| !s.trim().is_empty())?;
-    let secret_key = env::var("R2_SECRET_ACCESS_KEY").ok().filter(|s| !s.trim().is_empty())?;
-    let bucket = env::var("R2_BUCKET_NAME").unwrap_or_else(|_| "anulekh-media".to_string());
-    let private_bucket = env::var("R2_PRIVATE_BUCKET_NAME").unwrap_or_else(|_| "anulekh-private".to_string());
-    let public_domain = env::var("R2_PUBLIC_DOMAIN")
-        .unwrap_or_else(|_| format!("https://{}.r2.cloudflarestorage.com/{}", account_id, bucket));
+    let access_key = env::var("STORAGE_ACCESS_KEY")
+        .or_else(|_| env::var("R2_ACCESS_KEY_ID"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())?;
+    let secret_key = env::var("STORAGE_SECRET_KEY")
+        .or_else(|_| env::var("R2_SECRET_ACCESS_KEY"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())?;
+
+    // If an explicit STORAGE_ENDPOINT or S3_ENDPOINT_URL is provided (e.g. https://storage.googleapis.com for GCP),
+    // use it; otherwise build the Cloudflare R2 endpoint from R2_ACCOUNT_ID.
+    let endpoint = if let Ok(ep) = env::var("STORAGE_ENDPOINT").or_else(|_| env::var("S3_ENDPOINT_URL")) {
+        if !ep.trim().is_empty() {
+            ep.trim_end_matches('/').to_string()
+        } else {
+            let account_id = env::var("R2_ACCOUNT_ID").ok().filter(|s| !s.trim().is_empty())?;
+            format!("https://{}.r2.cloudflarestorage.com", account_id)
+        }
+    } else {
+        let account_id = env::var("R2_ACCOUNT_ID").ok().filter(|s| !s.trim().is_empty())?;
+        format!("https://{}.r2.cloudflarestorage.com", account_id)
+    };
+
+    let bucket = env::var("STORAGE_BUCKET_NAME")
+        .or_else(|_| env::var("R2_BUCKET_NAME"))
+        .unwrap_or_else(|_| "anulekh-media".to_string());
+    let private_bucket = env::var("STORAGE_PRIVATE_BUCKET_NAME")
+        .or_else(|_| env::var("R2_PRIVATE_BUCKET_NAME"))
+        .unwrap_or_else(|_| "anulekh-private".to_string());
+    let region = env::var("STORAGE_REGION").unwrap_or_else(|_| "auto".to_string());
+
+    let public_domain = env::var("STORAGE_PUBLIC_DOMAIN")
+        .or_else(|_| env::var("R2_PUBLIC_DOMAIN"))
+        .unwrap_or_else(|_| format!("{}/{}", endpoint, bucket));
 
     let config = S3ConfigBuilder::new()
-        .region(Region::new("auto"))
-        .endpoint_url(format!("https://{}.r2.cloudflarestorage.com", account_id))
-        .credentials_provider(Credentials::new(access_key, secret_key, None, None, "r2"))
+        .region(Region::new(region))
+        .endpoint_url(&endpoint)
+        .credentials_provider(Credentials::new(access_key, secret_key, None, None, "s3-storage"))
         .force_path_style(true)
         .build();
 
@@ -156,7 +184,17 @@ pub fn get_r2_config() -> Option<R2Config> {
 /// Base URL of this server, used for local-mode links.
 fn server_url() -> String {
     let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
-    env::var("SERVER_URL").unwrap_or_else(|_| format!("http://localhost:{}", port))
+    if let Ok(url) = env::var("SERVER_URL") {
+        if !url.trim().is_empty() {
+            return url.trim_end_matches('/').to_string();
+        }
+    }
+    if let Ok(url) = env::var("RENDER_EXTERNAL_URL") {
+        if !url.trim().is_empty() {
+            return url.trim_end_matches('/').to_string();
+        }
+    }
+    format!("http://localhost:{}", port)
 }
 
 // ── Small helpers ─────────────────────────────────────────────────────────────────────────────

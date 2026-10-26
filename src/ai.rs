@@ -25,7 +25,7 @@ impl IntoResponse for ApiError {
 }
 
 /// Gemini model used for extraction (called through the `v1beta` `generateContent` API).
-const GEMINI_MODEL: &str = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
 
 /// Request body of `POST /api/ai/parse-hall-ticket`.
 #[derive(Deserialize)]
@@ -88,9 +88,10 @@ pub async fn parse_hall_ticket(
     }
 
     // Build the Gemini request: prompt + inline file, JSON-only output, low temperature for stable extraction.
+    let model = std::env::var("GEMINI_MODEL").unwrap_or_else(|_| DEFAULT_GEMINI_MODEL.to_string());
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
-        GEMINI_MODEL
+        model
     );
 
     let body = serde_json::json!({

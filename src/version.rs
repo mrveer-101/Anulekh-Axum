@@ -16,11 +16,11 @@ pub struct AppVersionResponse {
 }
 
 pub async fn get_app_version() -> impl IntoResponse {
-    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.0.2".to_string());
+    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
     let latest_version_code = std::env::var("LATEST_VERSION_CODE")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(3);
+        .unwrap_or(8);
 
     let min_supported_version =
         std::env::var("MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.0.1".to_string());
@@ -41,10 +41,10 @@ pub async fn get_app_version() -> impl IntoResponse {
         .unwrap_or_else(|_| "market://details?id=com.celestialsteam.anulekh".to_string());
 
     let features = vec![
-        "🎙️ Voice Notes: Record and stream voice audio messages directly in chat.".to_string(),
-        "📎 Media & Docs: Share images, disability certificates, and hall tickets seamlessly.".to_string(),
-        "⚡ Performance: Upgraded Turso + Cloudflare R2 hybrid architecture for lightning-fast speeds.".to_string(),
-        "🛡️ Accessibility: Improved text readability and screen reader compliance.".to_string(),
+        "🎙️ iOS Siri & Voice AI: Hands-free exam request booking, scribe checks, and voice chat.".to_string(),
+        "🔔 Instant Action Notifications: Live device status bar alerts for chat and urgent actions.".to_string(),
+        "⚡ Background Tab Pre-loading: Zero-delay tab switching with pull-to-refresh support.".to_string(),
+        "🛡️ Apple App Intents: Full iOS 16+ Siri Shortcuts and accessibility integration.".to_string(),
     ];
 
     let response = AppVersionResponse {
@@ -54,7 +54,7 @@ pub async fn get_app_version() -> impl IntoResponse {
         min_supported_version_code,
         force_update,
         title: "Exciting New Update Available! 🚀".to_string(),
-        message: "Anulekh 1.1 is here with voice notes, file attachments, and stability improvements.".to_string(),
+        message: "Anulekh 1.2 is here with iOS Siri integration, hands-free exam booking, and live notifications.".to_string(),
         features,
         play_store_url,
         market_url,

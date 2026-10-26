@@ -114,6 +114,7 @@ pub async fn run_migrations(db: &DbEngine) {
     let additive = [
         "ALTER TABLE profiles ADD COLUMN availability_slots TEXT",
         "ALTER TABLE exam_requests ADD COLUMN is_prebooking TEXT DEFAULT 'no'",
+        "ALTER TABLE exam_requests ADD COLUMN google_maps_url TEXT",
         "ALTER TABLE assignment_requests ADD COLUMN attachments TEXT",
         "ALTER TABLE assignment_requests ADD COLUMN page_count TEXT DEFAULT '1'",
         "ALTER TABLE profiles ADD COLUMN is_sos_registered INTEGER DEFAULT 1",
