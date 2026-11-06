@@ -20,7 +20,7 @@ pub async fn get_app_version() -> impl IntoResponse {
     let latest_version_code = std::env::var("LATEST_VERSION_CODE")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(8);
+        .unwrap_or(9);
 
     let min_supported_version =
         std::env::var("MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.0.1".to_string());
