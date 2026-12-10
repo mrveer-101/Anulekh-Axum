@@ -13,6 +13,11 @@ pub struct AppVersionResponse {
     pub features: Vec<String>,
     pub play_store_url: String,
     pub market_url: String,
+    pub app_store_url: String,
+    pub app_store_scheme_url: String,
+    pub ios_latest_version: String,
+    pub ios_min_supported_version: String,
+    pub ios_latest_build_number: u32,
 }
 
 pub async fn get_app_version() -> impl IntoResponse {
@@ -40,6 +45,21 @@ pub async fn get_app_version() -> impl IntoResponse {
     let market_url = std::env::var("MARKET_URL")
         .unwrap_or_else(|_| "market://details?id=com.celestialsteam.anulekh".to_string());
 
+    let app_store_url = std::env::var("APP_STORE_URL")
+        .unwrap_or_else(|_| "https://apps.apple.com/in/app/anulekh/id6821392459".to_string());
+
+    let app_store_scheme_url = std::env::var("APP_STORE_SCHEME_URL")
+        .unwrap_or_else(|_| "itms-apps://apps.apple.com/app/id6821392459".to_string());
+
+    let ios_latest_version =
+        std::env::var("IOS_LATEST_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
+    let ios_min_supported_version =
+        std::env::var("IOS_MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
+    let ios_latest_build_number = std::env::var("IOS_LATEST_BUILD_NUMBER")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
+
     let features = vec![
         "🎙️ iOS Siri & Voice AI: Hands-free exam request booking, scribe checks, and voice chat.".to_string(),
         "🔔 Instant Action Notifications: Live device status bar alerts for chat and urgent actions.".to_string(),
@@ -58,6 +78,11 @@ pub async fn get_app_version() -> impl IntoResponse {
         features,
         play_store_url,
         market_url,
+        app_store_url,
+        app_store_scheme_url,
+        ios_latest_version,
+        ios_min_supported_version,
+        ios_latest_build_number,
     };
 
     Json(response)

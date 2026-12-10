@@ -359,6 +359,34 @@ pub async fn verify_otp_signup(
         format!("user_{}@anulekh.app", user_id)
     };
 
+    // Guard against duplicate phone / synthetic @anulekh.app email before INSERT
+    // so SQLite never exposes a raw UNIQUE constraint error.
+    let mut existing_user = state.db
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1", [storage_email.clone()])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if existing_user.next().await.unwrap_or(None).is_some() {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            "An account with this phone number already exists. Please sign in instead.".to_string(),
+        ));
+    }
+
+    if last_10_phone.len() >= 10 {
+        let mut phone_rows = state.db
+            .query("SELECT id FROM profiles WHERE phone LIKE ?1 LIMIT 1", [format!("%{}", last_10_phone)])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        if phone_rows.next().await.unwrap_or(None).is_some() {
+            return Err((
+                axum::http::StatusCode::BAD_REQUEST,
+                "An account with this phone number already exists. Please sign in instead.".to_string(),
+            ));
+        }
+    }
+
     let role_val = if payload.role.trim().is_empty() { "student".to_string() } else { payload.role.trim().to_string() };
 
     // Create the login row.
@@ -666,10 +694,16 @@ pub async fn google_login(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<GoogleLoginRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    // Resolve (email, display name): mock token for testing, otherwise ask Google.
-    let (email, name) = if payload.id_token == "mock-google-token" {
-        ("mock.google.user@gmail.com".to_string(), "Mock Google User".to_string())
-    } else {
+    // Reject mock/empty tokens so users can never fall into a shared demo profile.
+    if payload.id_token.trim().is_empty() || payload.id_token == "mock-google-token" {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            "Google Sign-In requires a verified Google account. Please sign in with your Phone Number or Email.".to_string(),
+        ));
+    }
+
+    // Verify real Google ID token with Google's tokeninfo endpoint.
+    let (email, name) = {
         let client = reqwest::Client::new();
         let verify_url = format!("https://oauth2.googleapis.com/tokeninfo?id_token={}", payload.id_token);
 
@@ -686,12 +720,12 @@ pub async fn google_login(
             .await
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Google response: {}", e)))?;
 
-        (token_info.email.trim().to_string(), token_info.name.unwrap_or_else(|| "Google User".to_string()))
+        (token_info.email.trim().to_lowercase(), token_info.name.unwrap_or_else(|| "Google User".to_string()))
     };
 
-    // Check if user exists in SQLite db
+    // Check if user exists in SQLite db (case-insensitive email match)
     let mut rows = state.db
-        .query("SELECT id FROM users WHERE email = ?1", [email.clone()])
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1)", [email.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
