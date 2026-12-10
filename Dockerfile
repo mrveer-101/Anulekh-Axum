@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/li
 # Copy source code and schema
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY Mailer ./Mailer
 COPY schema.sql ./schema.sql
 COPY docs ./docs
 COPY ["Anulekh logo.png", "./Anulekh logo.png"]

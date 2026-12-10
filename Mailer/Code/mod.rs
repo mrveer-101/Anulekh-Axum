@@ -499,12 +499,17 @@ pub fn start_reminder_scheduler(db: DbEngine) {
 }
 
 /// Sends sample preview emails to `to_email` for review & approval.
-/// If `only` is `Some("code_welcome")`, sends only the OTP Verification and Welcome emails.
+/// Supports `only`: `Some("welcome")`, `Some("code_welcome")`, or `None` (all 6).
 pub async fn send_preview_samples(to_email: &str, only: Option<&str>) -> Result<usize, String> {
     if !is_real_email(to_email) {
         return Err("Invalid preview email address".to_string());
     }
     let logo = logo_url();
+
+    if only == Some("welcome") {
+        send_welcome_email(to_email, "Veer Patel", "scribe").await?;
+        return Ok(1);
+    }
 
     // 1. Verification OTP
     send_verification_otp(to_email, "482915").await?;
