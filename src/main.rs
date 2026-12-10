@@ -207,6 +207,9 @@ async fn async_main() {
         .route("/api/auth/forgot-password",    post(auth::forgot_password))
         .route("/api/auth/reset-password",     post(auth::reset_password))
         .route("/api/auth/google-login",       post(auth::google_login))
+        .route("/api/auth/update-email",       post(auth::update_email))
+        .route("/api/auth/send-email-otp",     post(auth::send_email_otp))
+        .route("/api/auth/verify-email-otp",   post(auth::verify_email_otp))
         // Generic Supabase-style table access used by the mobile app
         .route("/api/query",                  post(query::database_query))
         // Admin dashboard data and moderation actions

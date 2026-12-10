@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
-    password TEXT NOT NULL
+    email TEXT UNIQUE,
+    password TEXT NOT NULL,
+    email_verified INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS profiles (

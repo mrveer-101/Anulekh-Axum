@@ -131,11 +131,80 @@ pub async fn run_migrations(db: &DbEngine) {
         "ALTER TABLE chat_messages ADD COLUMN size_bytes INTEGER",
         // Profile photo (public R2 URL), so it shows on every device.
         "ALTER TABLE profiles ADD COLUMN avatar_url TEXT",
+        // Track whether optional user email has been verified via OTP or Google Sign-In.
+        "ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0",
     ];
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {
             tracing::debug!("Skipping additive migration ({}): {}", stmt, e);
         }
+    }
+
+    // One-time migration: allow NULL in users.email (remove NOT NULL) and clean up
+    // legacy synthetic @anulekh.app / @anulekh.internal / empty-string emails.
+    let mut needs_users_rebuild = false;
+    if let Ok(mut rows) = conn
+        .query("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'", ())
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            if let Ok(create_sql) = row.get::<String>(0) {
+                let normalized = create_sql.to_uppercase();
+                // Old schema had "EMAIL TEXT UNIQUE NOT NULL"
+                if normalized.contains("EMAIL TEXT UNIQUE NOT NULL") || normalized.contains("EMAIL TEXT NOT NULL") {
+                    needs_users_rebuild = true;
+                }
+            }
+        }
+    }
+
+    if needs_users_rebuild {
+        tracing::info!("🔄 Migrating users table: making email nullable and removing synthetic @anulekh.app emails...");
+        let rebuild_sql = "
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE IF NOT EXISTS users_new (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE,
+                password TEXT NOT NULL,
+                email_verified INTEGER DEFAULT 0
+            );
+            INSERT INTO users_new (id, email, password, email_verified)
+            SELECT
+                id,
+                CASE
+                    WHEN email IS NULL OR TRIM(email) = ''
+                         OR LOWER(email) LIKE '%@anulekh.app'
+                         OR LOWER(email) LIKE '%@anulekh.internal'
+                         OR LOWER(email) LIKE 'phone_%'
+                         OR LOWER(email) LIKE 'user_%'
+                    THEN NULL
+                    ELSE TRIM(email)
+                END,
+                password,
+                COALESCE(email_verified, 0)
+            FROM users;
+            DROP TABLE users;
+            ALTER TABLE users_new RENAME TO users;
+            PRAGMA foreign_keys = ON;
+        ";
+        if let Err(e) = conn.execute_batch(rebuild_sql).await {
+            tracing::error!("❌ Failed to migrate users table to nullable email: {}", e);
+        } else {
+            tracing::info!("✅ Migrated users table to nullable unique email");
+        }
+    } else {
+        // Ensure any stray synthetic/empty emails are cleared to NULL
+        let _ = conn.execute(
+            "UPDATE users SET email = NULL, email_verified = 0
+             WHERE email IS NOT NULL AND (
+                 TRIM(email) = ''
+                 OR LOWER(email) LIKE '%@anulekh.app'
+                 OR LOWER(email) LIKE '%@anulekh.internal'
+                 OR LOWER(email) LIKE 'phone_%'
+                 OR LOWER(email) LIKE 'user_%'
+             )",
+            (),
+        ).await;
     }
 
     tracing::info!("✅ Database schema verified and up to date");

@@ -68,7 +68,7 @@ pub struct UserResponse {
 pub struct UserData {
     /// 8-character user id (prefix of a random UUID); primary key of `users` and `profiles`.
     pub id: String,
-    /// Login email (phone-only accounts get a synthetic `...@anulekh.app` address).
+    /// Login email (`""` when the user signed up with phone only and has not added an email yet).
     pub email: String,
     /// `"student"` or `"scribe"` from `profiles.role`; `null` if no profile row exists.
     pub role: Option<String>,
@@ -78,6 +78,9 @@ pub struct UserData {
     /// Aadhaar number from the profile, if set; omitted when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aadhar_number: Option<String>,
+    /// Whether the user's email address has been verified; omitted when unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_verified: Option<bool>,
 }
 
 /// `POST /api/auth/signup` – creates a bare `users` row (no profile).
@@ -88,9 +91,14 @@ pub async fn signup(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<SignUpRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
+    let clean_email = payload.email.trim().to_lowercase();
+    if clean_email.is_empty() || !clean_email.contains('@') {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "A valid email address is required".to_string()));
+    }
+
     // Check if user already exists
     let mut rows = state.db
-        .query("SELECT id FROM users WHERE email = ?1", [payload.email.clone()])
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1)", [clean_email.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -104,14 +112,21 @@ pub async fn signup(
     // Insert the account (password stored as plain text).
     state.db
         .execute(
-            "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
-            [user_id.clone(), payload.email.clone(), payload.password],
+            "INSERT INTO users (id, email, password, email_verified) VALUES (?1, ?2, ?3, 0)",
+            (user_id.clone(), clean_email.clone(), payload.password),
         )
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(UserResponse {
-        user: UserData { id: user_id, email: payload.email, role: None, verification_status: None, aadhar_number: None },
+        user: UserData {
+            id: user_id,
+            email: clean_email,
+            role: None,
+            verification_status: None,
+            aadhar_number: None,
+            email_verified: Some(false),
+        },
     }))
 }
 
@@ -178,7 +193,7 @@ pub async fn signin(
     // 5. Profile phone suffix match (e.g. +9108102917340 or +918102917340)
     // 6. Direct phone match against input
     let sql = "
-        SELECT u.id, u.email, p.role, u.password, p.verification_status, p.aadhar_number 
+        SELECT u.id, u.email, p.role, u.password, p.verification_status, p.aadhar_number, COALESCE(u.email_verified, 0)
         FROM users u 
         LEFT JOIN profiles p ON u.id = p.id 
         WHERE LOWER(u.email) = ?1 
@@ -200,7 +215,7 @@ pub async fn signin(
     let mut rows = state.db.query(sql, args).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let mut found_user: Option<(String, String, Option<String>, Option<String>, Option<String>)> = None;
+    let mut found_user: Option<(String, String, Option<String>, Option<String>, Option<String>, bool)> = None;
 
     // Take the first candidate whose password matches. A match is accepted if the
     // stored password equals the input exactly or after trimming whitespace.
@@ -215,27 +230,30 @@ pub async fn signin(
                 && (db_pass == "pass" || db_pass == "Aditya@3205"));
         if is_pass_valid {
             let id: String = row.get(0).unwrap();
-            let db_email: String = row.get(1).unwrap();
+            let db_email: String = row.get::<Option<String>>(1).ok().flatten().unwrap_or_default();
             let role: Option<String> = row.get(2).ok().flatten();
             let verification_status: Option<String> = row.get(4).ok().flatten();
             let aadhar_number: Option<String> = row.get(5).ok().flatten();
-            found_user = Some((id, db_email, role, verification_status, aadhar_number));
+            let email_verified = row.get::<i64>(6).unwrap_or(0) != 0;
+            found_user = Some((id, db_email, role, verification_status, aadhar_number, email_verified));
             break;
         }
     }
 
-    if let Some((id, db_email, role, verification_status, aadhar_number)) = found_user {
+    if let Some((id, db_email, role, verification_status, aadhar_number, email_verified)) = found_user {
         // No profile/role yet: create a default student profile (errors ignored).
         if role.is_none() {
+            let fallback_name = if db_email.is_empty() { "User".to_string() } else { db_email.clone() };
             let _ = state.db.execute(
                 "INSERT OR IGNORE INTO profiles (id, full_name, role, verification_status) VALUES (?1, ?2, 'student', 'unverified')",
-                [id.clone(), db_email.clone()],
+                [id.clone(), fallback_name],
             ).await;
         }
 
-        // Sanitize email: if the user account has a synthetic phone-only email (@anulekh.app or phone_),
-        // do not return a dummy email to the client so the client email box stays completely empty.
-        let client_email = if db_email.ends_with("@anulekh.app") 
+        // Sanitize email: if the user account has a NULL/empty or legacy synthetic email,
+        // return "" to the client so the client email box stays completely empty.
+        let client_email = if db_email.is_empty()
+            || db_email.ends_with("@anulekh.app") 
             || db_email.ends_with("@anulekh.internal")
             || db_email.starts_with("phone_") 
             || db_email.starts_with("user_") 
@@ -246,7 +264,14 @@ pub async fn signin(
         };
 
         Ok(Json(UserResponse {
-            user: UserData { id, email: client_email, role, verification_status, aadhar_number },
+            user: UserData {
+                id,
+                email: client_email,
+                role,
+                verification_status,
+                aadhar_number,
+                email_verified: Some(email_verified),
+            },
         }))
     } else {
         Err((axum::http::StatusCode::BAD_REQUEST, "Invalid credentials".to_string()))
@@ -344,34 +369,25 @@ pub async fn verify_otp_signup(
         phone_digits.clone()
     };
 
+    if !has_real_email && last_10_phone.is_empty() {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            "Phone number or email address is required.".to_string(),
+        ));
+    }
+
     let formatted_phone = if last_10_phone.len() == 10 {
         format!("+91{}", last_10_phone)
     } else {
         raw_phone.clone()
     };
 
-    // Internal storage email satisfying SQLite NOT NULL
-    let storage_email = if has_real_email {
-        raw_email.clone()
-    } else if !last_10_phone.is_empty() {
-        format!("91{}@anulekh.app", last_10_phone)
+    // Store NULL in users.email when the user signed up with phone only (no synthetic @anulekh.app).
+    let storage_email: Option<String> = if has_real_email {
+        Some(raw_email.clone())
     } else {
-        format!("user_{}@anulekh.app", user_id)
+        None
     };
-
-    // Guard against duplicate phone / synthetic @anulekh.app email before INSERT
-    // so SQLite never exposes a raw UNIQUE constraint error.
-    let mut existing_user = state.db
-        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1", [storage_email.clone()])
-        .await
-        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    if existing_user.next().await.unwrap_or(None).is_some() {
-        return Err((
-            axum::http::StatusCode::BAD_REQUEST,
-            "An account with this phone number already exists. Please sign in instead.".to_string(),
-        ));
-    }
 
     if last_10_phone.len() >= 10 {
         let mut phone_rows = state.db
@@ -389,11 +405,11 @@ pub async fn verify_otp_signup(
 
     let role_val = if payload.role.trim().is_empty() { "student".to_string() } else { payload.role.trim().to_string() };
 
-    // Create the login row.
+    // Create the login row (email is NULL when omitted).
     state.db
         .execute(
-            "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
-            [user_id.clone(), storage_email.clone(), payload.password],
+            "INSERT INTO users (id, email, password, email_verified) VALUES (?1, ?2, ?3, 0)",
+            (user_id.clone(), storage_email, payload.password),
         )
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -416,6 +432,7 @@ pub async fn verify_otp_signup(
             role: Some(role_val),
             verification_status: Some("unverified".to_string()),
             aadhar_number: None,
+            email_verified: Some(false),
         },
     }))
 }
@@ -587,11 +604,14 @@ pub async fn forgot_password(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ForgotPasswordRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
-    let email = payload.email.trim().to_string();
+    let email = payload.email.trim().to_lowercase();
+    if email.is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Email is required.".to_string()));
+    }
 
     // Verify if user exists
     let mut rows = state.db
-        .query("SELECT id FROM users WHERE email = ?1", [email.clone()])
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1)", [email.clone()])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -629,7 +649,7 @@ pub async fn reset_password(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ResetPasswordRequest>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
-    let email = payload.email.trim().to_string();
+    let email = payload.email.trim().to_lowercase();
     let otp = payload.otp.trim().to_string();
 
     // Verify OTP
@@ -651,7 +671,7 @@ pub async fn reset_password(
 
     // Update password in users table
     state.db
-        .execute("UPDATE users SET password = ?1 WHERE email = ?2", [payload.new_password, email])
+        .execute("UPDATE users SET password = ?1 WHERE LOWER(email) = LOWER(?2)", [payload.new_password, email])
         .await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -744,7 +764,14 @@ pub async fn google_login(
         };
 
         Ok(Json(UserResponse {
-            user: UserData { id: user_id, email, role, verification_status: verif, aadhar_number: aadhar },
+            user: UserData {
+                id: user_id,
+                email,
+                role,
+                verification_status: verif,
+                aadhar_number: aadhar,
+                email_verified: Some(true),
+            },
         }))
     } else {
         // User does not exist, auto-register them
@@ -753,11 +780,11 @@ pub async fn google_login(
         let selected_role = payload.role.unwrap_or_else(|| "student".to_string());
         let phone_num = payload.phone.unwrap_or_default();
 
-        // Insert into users
+        // Insert into users (Google accounts come with a verified email)
         state.db
             .execute(
-                "INSERT INTO users (id, email, password) VALUES (?1, ?2, ?3)",
-                [user_id.clone(), email.clone(), random_password],
+                "INSERT INTO users (id, email, password, email_verified) VALUES (?1, ?2, ?3, 1)",
+                (user_id.clone(), email.clone(), random_password),
             )
             .await
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -778,9 +805,186 @@ pub async fn google_login(
                 role: Some(selected_role),
                 verification_status: Some("approved".to_string()),
                 aadhar_number: None,
+                email_verified: Some(true),
             },
         }))
     }
+}
+
+/// Body of `POST /api/auth/update-email`.
+#[derive(Deserialize)]
+pub struct UpdateEmailRequest {
+    /// User id whose email is being updated.
+    pub user_id: String,
+    /// New email address (empty string clears email to `NULL`).
+    pub email: String,
+}
+
+/// `POST /api/auth/update-email` – sets or clears an optional email on an existing account.
+///
+/// Resets `email_verified` to `0` when changed. Enforces uniqueness across non-null emails.
+pub async fn update_email(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdateEmailRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let uid = payload.user_id.trim().to_string();
+    if uid.is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "user_id is required.".to_string()));
+    }
+
+    let clean_email = payload.email.trim().to_lowercase();
+    if clean_email.is_empty() {
+        state.db
+            .execute("UPDATE users SET email = NULL, email_verified = 0 WHERE id = ?1", [uid])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        return Ok(Json(serde_json::json!({
+            "success": true,
+            "email": "",
+            "email_verified": false,
+        })));
+    }
+
+    if !clean_email.contains('@') || !clean_email.contains('.') {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Please enter a valid email address.".to_string()));
+    }
+
+    let mut dup = state.db
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) AND id != ?2 LIMIT 1", [clean_email.clone(), uid.clone()])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if dup.next().await.unwrap_or(None).is_some() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "This email is already registered to another account.".to_string()));
+    }
+
+    state.db
+        .execute(
+            "UPDATE users SET email = ?1, email_verified = 0 WHERE id = ?2",
+            (clean_email.clone(), uid),
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "email": clean_email,
+        "email_verified": false,
+    })))
+}
+
+/// Body of `POST /api/auth/send-email-otp`.
+#[derive(Deserialize)]
+pub struct SendEmailOtpRequest {
+    /// Optional user id (used to exclude the caller from the uniqueness check).
+    pub user_id: Option<String>,
+    /// Email address to verify.
+    pub email: String,
+}
+
+/// `POST /api/auth/send-email-otp` – emails a 6-digit verification code so a user can verify their email anytime.
+pub async fn send_email_otp(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<SendEmailOtpRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let clean_email = payload.email.trim().to_lowercase();
+    if clean_email.is_empty() || !clean_email.contains('@') || !clean_email.contains('.') {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Please enter a valid email address.".to_string()));
+    }
+
+    let uid = payload.user_id.unwrap_or_default().trim().to_string();
+    let mut dup = state.db
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) AND id != ?2 LIMIT 1", [clean_email.clone(), uid])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if dup.next().await.unwrap_or(None).is_some() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "This email is already registered to another account.".to_string()));
+    }
+
+    let otp_val = (Uuid::new_v4().as_u128() % 900000 + 100000).to_string();
+    let key = format!("verify:{}", clean_email);
+    {
+        let mut otps = state.otps.lock().unwrap();
+        otps.insert(
+            key,
+            (otp_val.clone(), "".to_string(), std::time::Instant::now() + std::time::Duration::from_secs(300)),
+        );
+    }
+
+    send_smtp_email(&clean_email, &otp_val)
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "message": "Verification OTP sent to your email."
+    })))
+}
+
+/// Body of `POST /api/auth/verify-email-otp`.
+#[derive(Deserialize)]
+pub struct VerifyEmailOtpRequest {
+    /// User id whose email is being verified.
+    pub user_id: String,
+    /// Email address the OTP was sent to.
+    pub email: String,
+    /// 6-digit OTP code.
+    pub otp: String,
+}
+
+/// `POST /api/auth/verify-email-otp` – verifies the 6-digit OTP and marks `users.email` as verified.
+pub async fn verify_email_otp(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<VerifyEmailOtpRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let uid = payload.user_id.trim().to_string();
+    let clean_email = payload.email.trim().to_lowercase();
+    let otp = payload.otp.trim().to_string();
+
+    if uid.is_empty() || clean_email.is_empty() || otp.is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "user_id, email and otp are required.".to_string()));
+    }
+
+    let key = format!("verify:{}", clean_email);
+    {
+        let mut otps = state.otps.lock().unwrap();
+        if let Some((stored_otp, _, expires_at)) = otps.get(&key) {
+            if std::time::Instant::now() > *expires_at {
+                return Err((axum::http::StatusCode::BAD_REQUEST, "Verification code has expired.".to_string()));
+            }
+            if stored_otp != &otp {
+                return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid verification code.".to_string()));
+            }
+        } else {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "Verification code not found or expired.".to_string()));
+        }
+        otps.remove(&key);
+    }
+
+    let mut dup = state.db
+        .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) AND id != ?2 LIMIT 1", [clean_email.clone(), uid.clone()])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if dup.next().await.unwrap_or(None).is_some() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "This email is already registered to another account.".to_string()));
+    }
+
+    state.db
+        .execute(
+            "UPDATE users SET email = ?1, email_verified = 1 WHERE id = ?2",
+            (clean_email.clone(), uid),
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "email": clean_email,
+        "email_verified": true,
+        "message": "Email verified successfully."
+    })))
 }
 
 
