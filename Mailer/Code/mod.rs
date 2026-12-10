@@ -290,10 +290,10 @@ pub async fn send_application_submitted_email(
         .replace("{{EXAM_DATE}}", &html_escape(&date))
         .replace("{{EXAM_VENUE}}", &html_escape(&venue));
     let text = format!(
-        "Hi {},\n\nThank you for stepping up. We have recorded your scribe application for Request #{}:\nSubject: {}\nDate: {}\nVenue / Info: {}\n\nYou will receive another confirmation email as soon as your match is confirmed.\n\nTeam Anulekh\nsupport.anulekh@gmail.com",
+        "Hi {},\n\nThank you for volunteering to support a student on Anulekh. We have recorded your scribe application:\nRequest ID: {}\nSubject: {}\nDate: {}\nVenue / Info: {}\n\nYou will receive a confirmation email as soon as the student or our team confirms the match. You can also check your status anytime in the Anulekh app.\n\nTeam Anulekh\nsupport.anulekh@gmail.com",
         scribe_name, request_id, subject, date, venue
     );
-    send_html_email(&scribe_email, &format!("Application received for request #{}", request_id), &html, &text).await
+    send_html_email(&scribe_email, &format!("Anulekh: Scribe application received for {}", subject), &html, &text).await
 }
 
 /// Template 5: Confirmation sent when a request is matched/confirmed.
@@ -340,7 +340,7 @@ pub async fn send_request_confirmed_emails(
             "Hi {},\n\nYour Anulekh request #{} is confirmed and matched.\nSubject: {}\nDate: {}\nVenue / Info: {}\nAssigned Scribe: {}\n\nOpen the Anulekh app to coordinate in chat.\n\nTeam Anulekh\nsupport.anulekh@gmail.com",
             student_name, request_id, subject, exam_date, exam_venue, scribe_name
         );
-        let _ = send_html_email(&student_email, &format!("Scribe match confirmed for request #{}", request_id), &html, &text).await;
+        let _ = send_html_email(&student_email, &format!("Anulekh: Scribe match confirmed for {}", subject), &html, &text).await;
     }
 
     if is_real_email(&scribe_email) {
@@ -357,7 +357,7 @@ pub async fn send_request_confirmed_emails(
             "Hi {},\n\nYou are confirmed for Anulekh request #{}.\nSubject: {}\nDate: {}\nVenue / Info: {}\nStudent: {}\n\nOpen the Anulekh app to coordinate in chat.\n\nTeam Anulekh\nsupport.anulekh@gmail.com",
             scribe_name, request_id, subject, exam_date, exam_venue, student_name
         );
-        let _ = send_html_email(&scribe_email, &format!("Scribe match confirmed for request #{}", request_id), &html, &text).await;
+        let _ = send_html_email(&scribe_email, &format!("Anulekh: Scribe match confirmed for {}", subject), &html, &text).await;
     }
 
     Ok(())
