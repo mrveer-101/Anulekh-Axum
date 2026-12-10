@@ -428,7 +428,9 @@ pub async fn verify_otp_signup(
         let welcome_name = payload.full_name;
         let welcome_role = role_val.clone();
         tokio::spawn(async move {
-            let _ = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await;
+            if let Err(e) = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await {
+                tracing::error!("Failed to send welcome email to {}: {}", welcome_email, e);
+            }
         });
     }
 
@@ -780,7 +782,9 @@ pub async fn google_login(
         let welcome_name = name;
         let welcome_role = selected_role.clone();
         tokio::spawn(async move {
-            let _ = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await;
+            if let Err(e) = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await {
+                tracing::error!("Failed to send welcome email to {}: {}", welcome_email, e);
+            }
         });
 
         Ok(Json(UserResponse {

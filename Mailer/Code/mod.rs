@@ -76,7 +76,63 @@ fn smtp_config() -> Result<(String, String, String), String> {
     Ok((smtp_email, smtp_password, from_name))
 }
 
-/// Sends a multipart HTML + plain-text email via Gmail SMTP.
+/// If `MAILER_WEBHOOK_URL` is set, sends the email via HTTPS POST (port 443, works on Render free tier).
+async fn try_send_via_webhook(
+    to_email: &str,
+    subject: &str,
+    html_body: Option<&str>,
+    text_body: &str,
+) -> Option<Result<(), String>> {
+    let url = std::env::var("MAILER_WEBHOOK_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+
+    let secret = std::env::var("MAILER_WEBHOOK_SECRET").unwrap_or_default();
+    let from_name = std::env::var("SMTP_FROM_NAME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Team Anulekh".to_string());
+    let reply_to = std::env::var("SMTP_EMAIL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "support.anulekh@gmail.com".to_string());
+
+    let mut payload = serde_json::json!({
+        "secret": secret,
+        "to": to_email,
+        "subject": subject,
+        "text": text_body,
+        "from_name": from_name,
+        "reply_to": reply_to,
+    });
+    if let Some(html) = html_body {
+        payload["html"] = serde_json::Value::String(html.to_string());
+    }
+
+    let client = reqwest::Client::new();
+    let res = client.post(&url).json(&payload).send().await;
+    match res {
+        Ok(resp) if resp.status().is_success() => {
+            let body = resp.text().await.unwrap_or_default();
+            if body.contains("\"error\"") && !body.contains("\"ok\":true") {
+                Some(Err(format!("Mailer webhook error: {}", body)))
+            } else {
+                Some(Ok(()))
+            }
+        }
+        Ok(resp) => {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            Some(Err(format!("Mailer webhook HTTP {}: {}", status, body)))
+        }
+        Err(e) => Some(Err(format!("Mailer webhook request failed: {}", e))),
+    }
+}
+
+/// Sends a multipart HTML + plain-text email via HTTPS webhook (if configured) or Gmail SMTP.
 pub async fn send_html_email(
     to_email: &str,
     subject: &str,
@@ -86,6 +142,10 @@ pub async fn send_html_email(
     let clean_to = to_email.trim();
     if !is_real_email(clean_to) {
         return Err("Recipient does not have a valid email address".to_string());
+    }
+
+    if let Some(webhook_result) = try_send_via_webhook(clean_to, subject, Some(html_body), text_fallback).await {
+        return webhook_result;
     }
 
     let (smtp_email, smtp_password, from_name) = smtp_config()?;
@@ -126,12 +186,17 @@ pub async fn send_html_email(
     Ok(())
 }
 
-/// Sends a plain-text email (used by Admin Compose/Reply).
+/// Sends a plain-text email via HTTPS webhook (if configured) or Gmail SMTP (used by Admin Compose/Reply).
 pub async fn send_plain_email(to_email: &str, subject: &str, body: &str) -> Result<(), String> {
     let clean_to = to_email.trim();
     if !is_real_email(clean_to) {
         return Err("Recipient does not have a valid email address".to_string());
     }
+
+    if let Some(webhook_result) = try_send_via_webhook(clean_to, subject, None, body).await {
+        return webhook_result;
+    }
+
     let (smtp_email, smtp_password, from_name) = smtp_config()?;
     let from_header = format!("{} <{}>", from_name, smtp_email);
 
