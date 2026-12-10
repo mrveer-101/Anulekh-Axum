@@ -844,12 +844,23 @@
           <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="user-count-badge">— Users</span>
         </div>
 
-        <!-- Filter row -->
-        <div class="flex items-center gap-3 mb-5 flex-wrap">
-          <button onclick="filterUsers('all')" id="uf-all" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
-          <button onclick="filterUsers('student')" id="uf-student" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Students</button>
-          <button onclick="filterUsers('scribe')" id="uf-scribe" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Scribes</button>
-          <button onclick="filterUsers('unverified')" id="uf-unverified" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Unverified</button>
+        <!-- Filter & Search row -->
+        <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="filterUsers('all')" id="uf-all" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
+            <button onclick="filterUsers('student')" id="uf-student" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Students</button>
+            <button onclick="filterUsers('scribe')" id="uf-scribe" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Scribes</button>
+            <button onclick="filterUsers('unverified')" id="uf-unverified" class="user-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Unverified</button>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <input id="user-search-input" oninput="renderUsers()" type="text" placeholder="Search name, phone, email, ID..." class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-56" />
+            <button onclick="openEmailModal('', '', '')" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-all flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-3.5 h-3.5"></i> Compose Email
+            </button>
+            <button onclick="exportUsersCsv()" class="text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 transition-all flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+            </button>
+          </div>
         </div>
 
         <div id="users-table-body" class="row-list">
@@ -907,11 +918,14 @@
           <button onclick="switchReqType('assignment')" id="rt-assignment" class="req-type-btn text-sm font-bold pb-2 border-b-2 border-transparent text-slate-400 hover:text-white transition-colors">Assignments</button>
         </div>
 
-        <!-- Status filter -->
-        <div class="flex items-center gap-3 mb-5 flex-wrap">
-          <button onclick="filterRequests('all')" id="rf-all" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
-          <button onclick="filterRequests('pending')" id="rf-pending" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
-          <button onclick="filterRequests('matched')" id="rf-matched" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Matched</button>
+        <!-- Status filter & search -->
+        <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="filterRequests('all')" id="rf-all" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
+            <button onclick="filterRequests('pending')" id="rf-pending" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
+            <button onclick="filterRequests('matched')" id="rf-matched" class="req-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Matched</button>
+          </div>
+          <input id="req-search-input" oninput="renderRequests()" type="text" placeholder="Search student, subject, venue..." class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-56" />
         </div>
 
         <div id="requests-list" class="row-list">
@@ -930,11 +944,14 @@
           <span class="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl font-semibold" id="ticket-count-badge">— Tickets</span>
         </div>
 
-        <!-- Status filter -->
-        <div class="flex items-center gap-3 mb-5 flex-wrap">
-          <button onclick="filterTickets('all')" id="tf-all" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
-          <button onclick="filterTickets('pending')" id="tf-pending" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
-          <button onclick="filterTickets('resolved')" id="tf-resolved" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Resolved</button>
+        <!-- Status filter & search -->
+        <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="filterTickets('all')" id="tf-all" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">All</button>
+            <button onclick="filterTickets('pending')" id="tf-pending" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Pending</button>
+            <button onclick="filterTickets('resolved')" id="tf-resolved" class="ticket-filter-btn text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 hover:text-white transition-colors">Resolved</button>
+          </div>
+          <input id="ticket-search-input" oninput="renderTickets()" type="text" placeholder="Search email, phone, issue..." class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-56" />
         </div>
 
         <div id="tickets-list" class="row-list">
@@ -1023,6 +1040,139 @@
         </button>
       </div>
       <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       EDIT USER MODAL
+  ═══════════════════════════════════════════ -->
+  <div id="edit-user-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 55; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div class="modal-box" style="max-width: 540px; max-height: 90vh; overflow-y: auto;">
+      <div class="flex items-center justify-between mb-5">
+        <h3 class="text-lg font-black text-white">Edit User & Profile</h3>
+        <button onclick="closeEditUserModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors">
+          <i data-lucide="x" class="w-4 h-4 text-slate-400"></i>
+        </button>
+      </div>
+      <form onsubmit="submitEditUser(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="eu-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Full Name</label>
+            <input id="eu-name" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Email (leave empty for none)</label>
+            <input id="eu-email" type="email" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Phone</label>
+            <input id="eu-phone" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Role</label>
+            <select id="eu-role" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+              <option value="student">Student</option>
+              <option value="scribe">Scribe</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Verification Status</label>
+            <select id="eu-verif" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+              <option value="unverified">Unverified</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Location / City</label>
+            <input id="eu-location" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Aadhaar Number</label>
+            <input id="eu-aadhar" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Emergency Phone</label>
+            <input id="eu-emergency" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Reset Password (optional — leave blank to keep current)</label>
+          <input id="eu-password" type="text" placeholder="Enter new password to reset" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeEditUserModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       ASSIGN SCRIBE / STATUS MODAL
+  ═══════════════════════════════════════════ -->
+  <div id="assign-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 55; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div class="modal-box" style="max-width: 440px;">
+      <div class="flex items-center justify-between mb-5">
+        <h3 class="text-lg font-black text-white">Assign Scribe & Status</h3>
+        <button onclick="closeAssignModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors">
+          <i data-lucide="x" class="w-4 h-4 text-slate-400"></i>
+        </button>
+      </div>
+      <form onsubmit="submitAssignScribe(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="as-req-id" />
+        <input type="hidden" id="as-req-type" />
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Assign Scribe</label>
+          <select id="as-scribe-id" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"></select>
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Request Status</label>
+          <select id="as-status" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+            <option value="pending">Pending</option>
+            <option value="matched">Matched</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeAssignModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Update Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       SEND EMAIL MODAL (via support.anulekh@gmail.com)
+  ═══════════════════════════════════════════ -->
+  <div id="email-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 55; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div class="modal-box" style="max-width: 500px;">
+      <div class="flex items-center justify-between mb-5">
+        <h3 class="text-lg font-black text-white">Send Email as Team Anulekh</h3>
+        <button onclick="closeEmailModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors">
+          <i data-lucide="x" class="w-4 h-4 text-slate-400"></i>
+        </button>
+      </div>
+      <form onsubmit="submitAdminEmail(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Recipient Email</label>
+          <input id="em-to" type="email" required placeholder="user@example.com" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Subject</label>
+          <input id="em-subject" type="text" required placeholder="Anulekh Support Update" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Message</label>
+          <textarea id="em-body" rows="5" required placeholder="Write your message here..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeEmailModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold">Cancel</button>
+          <button type="submit" id="em-send-btn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">Send Email</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1744,10 +1894,15 @@
     }
 
     function renderUsers() {
+      const q = (document.getElementById('user-search-input')?.value || '').trim().toLowerCase();
       filteredUsers = allUsers.filter(u => {
-        if (currentUserFilter === 'student') return u.role === 'student';
-        if (currentUserFilter === 'scribe') return u.role === 'scribe';
-        if (currentUserFilter === 'unverified') return u.verification_status !== 'approved';
+        if (currentUserFilter === 'student' && u.role !== 'student') return false;
+        if (currentUserFilter === 'scribe' && u.role !== 'scribe') return false;
+        if (currentUserFilter === 'unverified' && u.verification_status === 'approved') return false;
+        if (q) {
+          const hay = `${u.full_name || ''} ${u.email || ''} ${u.phone || ''} ${u.id || ''} ${u.location || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       });
 
@@ -1770,16 +1925,20 @@
           : `<span class="tag-badge bg-amber-500/10 text-amber-400 border border-amber-500/20">Unverified</span>`;
         const verifyBtn = (!isApproved)
           ? `<button onclick="approveUser('${user.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Verify</button>`
+          : `<button onclick="unverifyUser('${user.id}')" class="bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/30 text-amber-300 text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Unverify</button>`;
+        const editBtn = `<button onclick="openEditUserModal('${user.id}')" class="border border-slate-700 hover:border-slate-500 text-indigo-300 hover:text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Edit</button>`;
+        const mailBtn = user.email
+          ? `<button onclick="openEmailModal('${user.email.replace(/'/g, "\\'")}', 'Hello from Team Anulekh', '')" class="border border-slate-700 hover:border-slate-500 text-sky-300 hover:text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Email</button>`
           : '';
-        const deleteBtn = `<button onclick="deleteUser('${user.id}','${user.email}')" class="bg-rose-950/40 hover:bg-rose-900 border border-rose-900/30 text-rose-300 hover:text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Delete</button>`;
+        const deleteBtn = `<button onclick="deleteUser('${user.id}','${(user.email || user.phone || user.id).replace(/'/g, "\\'")}')" class="bg-rose-950/40 hover:bg-rose-900 border border-rose-900/30 text-rose-300 hover:text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-all">Delete</button>`;
 
         const summary = `
           <div class="w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${isScribe ? 'bg-violet-500/15 text-violet-300' : 'bg-indigo-500/15 text-indigo-300'}">
-            ${(user.full_name || user.email || '?')[0].toUpperCase()}
+            ${(user.full_name || user.email || user.phone || '?')[0].toUpperCase()}
           </div>
           <div class="flex-1 min-w-0">
             <p class="font-bold text-white text-sm truncate">${user.full_name || 'N/A'}</p>
-            <p class="text-slate-400 text-xs truncate">${user.email}</p>
+            <p class="text-slate-400 text-xs truncate">${user.email || (user.phone ? `${user.phone} (No email)` : 'No email')}</p>
           </div>
           <div class="hidden sm:block">${roleBadge}</div>
           <div class="hidden sm:block">${statusBadge}</div>
@@ -1791,9 +1950,13 @@
             ${reqField('Status', user.verification_status)}
             ${reqField('Phone', user.phone)}
             ${reqField('User ID', user.id)}
+            ${reqField('Email', user.email || 'Not set')}
+            ${reqField('Location', user.location)}
+            ${reqField('Aadhaar', user.aadhar_number)}
+            ${reqField('Emergency', user.emergency_phone)}
           </div>
-          <div class="flex items-center justify-end gap-2 border-t border-slate-800/60 pt-3.5">
-            ${verifyBtn}${deleteBtn}
+          <div class="flex items-center justify-end gap-2 flex-wrap border-t border-slate-800/60 pt-3.5">
+            ${editBtn}${mailBtn}${verifyBtn}${deleteBtn}
           </div>
         `;
 
@@ -1923,11 +2086,16 @@
     }
 
     function renderRequests() {
+      const rq = (document.getElementById('req-search-input')?.value || '').trim().toLowerCase();
       const filtered = allRequests.filter(r => {
         const matchesType = (r.type || 'exam') === currentReqTypeFilter;
         if (!matchesType) return false;
-        if (currentReqFilter === 'pending') return r.status === 'pending';
-        if (currentReqFilter === 'matched') return r.status === 'matched';
+        if (currentReqFilter === 'pending' && r.status !== 'pending') return false;
+        if (currentReqFilter === 'matched' && r.status !== 'matched') return false;
+        if (rq) {
+          const hay = `${r.student_name || ''} ${r.subject || ''} ${r.exam_venue || ''} ${r.phone || ''} ${r.id || ''} ${r.scribe_id || ''}`.toLowerCase();
+          if (!hay.includes(rq)) return false;
+        }
         return true;
       });
 
@@ -2014,8 +2182,11 @@
             <span class="text-xs text-slate-300">${req.exam_venue || 'Venue not specified'}</span>
           </div>
 
-          <!-- SUPER ADMIN CONTROLS: MODIFY / DELETE EXAM REQUEST -->
-          <div class="flex items-center justify-end gap-2 border-t border-slate-800/60 pt-3.5 mb-2 mt-1">
+          <!-- SUPER ADMIN CONTROLS: ASSIGN / MODIFY / DELETE EXAM REQUEST -->
+          <div class="flex items-center justify-end gap-2 flex-wrap border-t border-slate-800/60 pt-3.5 mb-2 mt-1">
+            <button onclick="openAssignModal(${req.id}, 'exam')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-all flex items-center gap-1.5">
+              <i data-lucide="user-check" class="w-3.5 h-3.5"></i> Assign / Status
+            </button>
             <button onclick="openModifyModalById(${req.id})" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-700 text-indigo-400 hover:text-indigo-300 hover:border-slate-600 transition-all flex items-center gap-1.5">
               <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Modify
             </button>
@@ -2095,6 +2266,145 @@
 
     async function approveScribe(userId) { await approveUser(userId); }
 
+    async function unverifyUser(userId) {
+      if (!confirm('Set this user back to unverified?')) return;
+      try {
+        const res = await fetch('/api/admin/unverify-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({ id: userId }),
+        });
+        if (!res.ok) throw new Error('Failed to unverify user');
+        await fetchData();
+      } catch (err) { alert('Action failed: ' + err.message); }
+    }
+
+    function openEditUserModal(userId) {
+      const u = allUsers.find(x => x.id === userId);
+      if (!u) return;
+      document.getElementById('eu-id').value = u.id;
+      document.getElementById('eu-name').value = u.full_name || '';
+      document.getElementById('eu-email').value = u.email || '';
+      document.getElementById('eu-phone').value = u.phone || '';
+      document.getElementById('eu-role').value = u.role || 'student';
+      document.getElementById('eu-verif').value = u.verification_status || 'unverified';
+      document.getElementById('eu-location').value = u.location || '';
+      document.getElementById('eu-aadhar').value = u.aadhar_number || '';
+      document.getElementById('eu-emergency').value = u.emergency_phone || '';
+      document.getElementById('eu-password').value = '';
+      document.getElementById('edit-user-modal').style.display = 'flex';
+      lucide.createIcons();
+    }
+    function closeEditUserModal() { document.getElementById('edit-user-modal').style.display = 'none'; }
+
+    async function submitEditUser(e) {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/admin/update-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({
+            id: document.getElementById('eu-id').value,
+            full_name: document.getElementById('eu-name').value,
+            email: document.getElementById('eu-email').value,
+            phone: document.getElementById('eu-phone').value,
+            role: document.getElementById('eu-role').value,
+            verification_status: document.getElementById('eu-verif').value,
+            location: document.getElementById('eu-location').value,
+            aadhar_number: document.getElementById('eu-aadhar').value,
+            emergency_phone: document.getElementById('eu-emergency').value,
+            new_password: document.getElementById('eu-password').value,
+          }),
+        });
+        if (!res.ok) throw new Error(await res.text() || 'Failed to update user');
+        closeEditUserModal();
+        await fetchData();
+      } catch (err) { alert('Update failed: ' + err.message); }
+    }
+
+    function openAssignModal(reqId, reqType) {
+      const req = allRequests.find(r => r.id === reqId && (r.type || 'exam') === reqType);
+      if (!req) return;
+      document.getElementById('as-req-id').value = req.id;
+      document.getElementById('as-req-type').value = reqType;
+      const sel = document.getElementById('as-scribe-id');
+      const scribes = allUsers.filter(u => u.role === 'scribe');
+      sel.innerHTML = `<option value="">-- Unassigned --</option>` + scribes.map(s =>
+        `<option value="${s.id}" ${s.id === req.scribe_id ? 'selected' : ''}>${s.full_name || s.phone || s.id} (${s.verification_status || 'unverified'})</option>`
+      ).join('');
+      document.getElementById('as-status').value = req.status || 'pending';
+      document.getElementById('assign-modal').style.display = 'flex';
+      lucide.createIcons();
+    }
+    function closeAssignModal() { document.getElementById('assign-modal').style.display = 'none'; }
+
+    async function submitAssignScribe(e) {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/admin/assign-scribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({
+            request_id: Number(document.getElementById('as-req-id').value),
+            type: document.getElementById('as-req-type').value,
+            scribe_id: document.getElementById('as-scribe-id').value,
+            status: document.getElementById('as-status').value,
+          }),
+        });
+        if (!res.ok) throw new Error(await res.text() || 'Failed to update request');
+        closeAssignModal();
+        await fetchData();
+      } catch (err) { alert('Assign failed: ' + err.message); }
+    }
+
+    function openEmailModal(to, subject, body) {
+      document.getElementById('em-to').value = to || '';
+      document.getElementById('em-subject').value = subject || '';
+      document.getElementById('em-body').value = body || '';
+      document.getElementById('email-modal').style.display = 'flex';
+      lucide.createIcons();
+    }
+    function closeEmailModal() { document.getElementById('email-modal').style.display = 'none'; }
+
+    async function submitAdminEmail(e) {
+      e.preventDefault();
+      const btn = document.getElementById('em-send-btn');
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/admin/send-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({
+            to: document.getElementById('em-to').value,
+            subject: document.getElementById('em-subject').value,
+            body: document.getElementById('em-body').value,
+          }),
+        });
+        if (!res.ok) throw new Error(await res.text() || 'Failed to send email');
+        closeEmailModal();
+        alert('Email sent successfully!');
+      } catch (err) {
+        alert('Email failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send Email';
+      }
+    }
+
+    function exportUsersCsv() {
+      const cols = ['id', 'full_name', 'email', 'phone', 'role', 'verification_status', 'location', 'aadhar_number'];
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = [cols.join(','), ...filteredUsers.map(u => cols.map(c => esc(u[c])).join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `anulekh-users-${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
     async function deleteUser(userId, userEmail) {
       if (!confirm(`⚠️ DANGER ZONE\n\nDelete user ${userEmail}?\nThis will remove them and all their data permanently.`)) return;
       try {
@@ -2173,9 +2483,14 @@
     }
 
     function renderTickets() {
+      const tq = (document.getElementById('ticket-search-input')?.value || '').trim().toLowerCase();
       const filtered = allTickets.filter(t => {
-        if (currentTicketFilter === 'pending') return t.status === 'pending';
-        if (currentTicketFilter === 'resolved') return t.status === 'resolved';
+        if (currentTicketFilter === 'pending' && t.status !== 'pending') return false;
+        if (currentTicketFilter === 'resolved' && t.status !== 'resolved') return false;
+        if (tq) {
+          const hay = `${t.email || ''} ${t.phone || ''} ${t.issue_type || ''} ${t.description || ''} ${t.user_id || ''}`.toLowerCase();
+          if (!hay.includes(tq)) return false;
+        }
         return true;
       });
 
@@ -2234,7 +2549,7 @@
           ` : ''}
 
           <!-- Action buttons -->
-          <div class="flex items-center gap-2 pt-3 border-t border-slate-800/50">
+          <div class="flex items-center gap-2 flex-wrap pt-3 border-t border-slate-800/50">
             ${!isResolved ? `
               <button onclick="resolveTicket(${t.id})" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-all flex items-center gap-1.5">
                 <i data-lucide="check" class="w-3.5 h-3.5"></i> Resolve
@@ -2242,6 +2557,11 @@
             ` : `
               <div class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">✓ Resolved</div>
             `}
+            ${t.email ? `
+              <button onclick="openEmailModal('${t.email.replace(/'/g, "\\'")}', 'Re: Anulekh Support Ticket #${t.id}', 'Hello,\\n\\nRegarding your support ticket (#${t.id}):\\n\\n')" class="text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 text-sky-300 hover:text-white transition-all flex items-center gap-1.5">
+                <i data-lucide="mail" class="w-3.5 h-3.5"></i> Reply Email
+              </button>
+            ` : ''}
             <button onclick="deleteTicket(${t.id})" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900 border border-rose-900/30 text-rose-300 hover:text-white transition-all flex items-center gap-1.5">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
             </button>

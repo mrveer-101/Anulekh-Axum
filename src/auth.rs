@@ -280,9 +280,6 @@ pub async fn signin(
 
 // ── OTP EMAIL VERIFICATION Flow for Scribes ──
 
-use lettre::transport::smtp::authentication::Credentials;
-use lettre::{Message, SmtpTransport, Transport};
-
 /// Body of `POST /api/auth/send-otp`. Currently ignored because OTP sending is paused.
 #[derive(Deserialize)]
 pub struct SendOtpRequest {
@@ -423,7 +420,17 @@ pub async fn verify_otp_signup(
         .await;
 
     // Return empty email if the user didn't register with a real email, so UI email box stays empty!
-    let client_email = if has_real_email { raw_email } else { "".to_string() };
+    let client_email = if has_real_email { raw_email.clone() } else { "".to_string() };
+
+    // Send welcome email only when the user entered a real email address.
+    if has_real_email {
+        let welcome_email = raw_email;
+        let welcome_name = payload.full_name;
+        let welcome_role = role_val.clone();
+        tokio::spawn(async move {
+            let _ = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await;
+        });
+    }
 
     Ok(Json(UserResponse {
         user: UserData {
@@ -437,43 +444,14 @@ pub async fn verify_otp_signup(
     }))
 }
 
-/// Emails a 6-digit OTP through Gmail SMTP (`smtp.gmail.com:465`).
-///
-/// The sender account is hard-coded; only its password comes from
-/// `SMTP_PASSWORD`. The blocking `lettre` send runs on a `spawn_blocking`
-/// thread. Returns an error string if the env var is missing, the address is
-/// invalid, or sending fails. Used by [`forgot_password`].
+/// Sends a plain-text email through [`crate::mailer::send_plain_email`].
+pub async fn send_custom_email(to_email: &str, subject: &str, body: &str) -> Result<(), String> {
+    crate::mailer::send_plain_email(to_email, subject, body).await
+}
+
+/// Emails a 6-digit OTP using the HTML verification template.
 async fn send_smtp_email(to_email: &str, otp: &str) -> Result<(), String> {
-    let smtp_password = std::env::var("SMTP_PASSWORD")
-        .map_err(|_| "SMTP_PASSWORD configuration env variable is missing".to_string())?;
-    
-    let email = Message::builder()
-        .from("Anulekh Verification <aditya.raj322005@gmail.com>".parse().unwrap())
-        .to(to_email.parse().map_err(|e: lettre::address::AddressError| e.to_string())?)
-        .subject("Anulekh Scribe Account - OTP Verification")
-        .body(format!(
-            "Hello Volunteer,\n\nThank you for volunteering as a scribe on Anulekh.\n\nUse the following 6-digit OTP code to verify your email and complete your registration:\n\n🔑 OTP Code: {}\n\nThis code will expire in 5 minutes.\n\nThank you,\nTeam Anulekh",
-            otp
-        ))
-        .map_err(|e| e.to_string())?;
-
-    let creds = Credentials::new("aditya.raj322005@gmail.com".to_string(), smtp_password);
-
-    let mailer = SmtpTransport::relay("smtp.gmail.com")
-        .map_err(|e| e.to_string())?
-        .credentials(creds)
-        .port(465)
-        .build();
-
-    // Run synchronous send operation on a blocking worker thread
-    tokio::task::spawn_blocking(move || {
-        mailer.send(&email)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-
-    Ok(())
+    crate::mailer::send_verification_otp(to_email, otp).await
 }
 
 /// Sends an OTP by SMS through the Twilio Messages REST API (form-encoded POST,
@@ -793,10 +771,17 @@ pub async fn google_login(
         state.db
             .execute(
                 "INSERT INTO profiles (id, full_name, role, verification_status, phone) VALUES (?1, ?2, ?3, 'approved', ?4)",
-                [user_id.clone(), name, selected_role.clone(), phone_num],
+                [user_id.clone(), name.clone(), selected_role.clone(), phone_num],
             )
             .await
             .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        let welcome_email = email.clone();
+        let welcome_name = name;
+        let welcome_role = selected_role.clone();
+        tokio::spawn(async move {
+            let _ = crate::mailer::send_welcome_email(&welcome_email, &welcome_name, &welcome_role).await;
+        });
 
         Ok(Json(UserResponse {
             user: UserData {

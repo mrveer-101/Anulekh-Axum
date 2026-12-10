@@ -759,3 +759,215 @@ async fn count_query(db: &crate::db::DbEngine, sql: &str) -> i64 {
     0
 }
 
+/// Body of `POST /api/admin/update-user`.
+#[derive(Deserialize)]
+pub struct UpdateUserRequest {
+    pub id: String,
+    pub full_name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub role: Option<String>,
+    pub verification_status: Option<String>,
+    pub location: Option<String>,
+    pub aadhar_number: Option<String>,
+    pub emergency_phone: Option<String>,
+    pub new_password: Option<String>,
+}
+
+/// `POST /api/admin/update-user` – updates a user's email/password and profile fields.
+pub async fn update_user(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<UpdateUserRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    let uid = payload.id.trim().to_string();
+    if uid.is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "User id is required.".to_string()));
+    }
+
+    if let Some(ref raw_email) = payload.email {
+        let clean_email = raw_email.trim().to_lowercase();
+        if clean_email.is_empty() {
+            state.db
+                .execute("UPDATE users SET email = NULL, email_verified = 0 WHERE id = ?1", [uid.clone()])
+                .await
+                .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        } else {
+            let mut dup = state.db
+                .query("SELECT id FROM users WHERE LOWER(email) = LOWER(?1) AND id != ?2 LIMIT 1", [clean_email.clone(), uid.clone()])
+                .await
+                .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            if dup.next().await.unwrap_or(None).is_some() {
+                return Err((axum::http::StatusCode::BAD_REQUEST, "This email is already assigned to another user.".to_string()));
+            }
+            state.db
+                .execute("UPDATE users SET email = ?1 WHERE id = ?2", (clean_email, uid.clone()))
+                .await
+                .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        }
+    }
+
+    if let Some(ref new_pass) = payload.new_password {
+        let trimmed = new_pass.trim().to_string();
+        if !trimmed.is_empty() {
+            state.db
+                .execute("UPDATE users SET password = ?1 WHERE id = ?2", [trimmed, uid.clone()])
+                .await
+                .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        }
+    }
+
+    let full_name = payload.full_name.unwrap_or_default().trim().to_string();
+    let phone = payload.phone.unwrap_or_default().trim().to_string();
+    let role = payload.role.unwrap_or_else(|| "student".to_string()).trim().to_string();
+    let verif = payload.verification_status.unwrap_or_else(|| "unverified".to_string()).trim().to_string();
+    let location = payload.location.unwrap_or_default().trim().to_string();
+    let aadhar = payload.aadhar_number.unwrap_or_default().trim().to_string();
+    let emergency = payload.emergency_phone.unwrap_or_default().trim().to_string();
+
+    let affected = state.db
+        .execute(
+            "UPDATE profiles SET full_name = ?1, phone = ?2, role = ?3, verification_status = ?4, location = ?5, aadhar_number = ?6, emergency_phone = ?7 WHERE id = ?8",
+            (full_name.clone(), phone.clone(), role.clone(), verif.clone(), location.clone(), aadhar.clone(), emergency.clone(), uid.clone()),
+        )
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if affected == 0 {
+        state.db
+            .execute(
+                "INSERT INTO profiles (id, full_name, phone, role, verification_status, location, aadhar_number, emergency_phone) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                (uid, full_name, phone, role, verif, location, aadhar, emergency),
+            )
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+/// `POST /api/admin/unverify-user` – marks a user's `profiles.verification_status` back to `'unverified'`.
+pub async fn unverify_user(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<VerifyScribeRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    state.db
+        .execute("UPDATE profiles SET verification_status = 'unverified' WHERE id = ?1", [payload.id])
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+/// Body of `POST /api/admin/assign-scribe`.
+#[derive(Deserialize)]
+pub struct AssignScribeRequest {
+    pub request_id: i64,
+    pub r#type: Option<String>,
+    pub scribe_id: Option<String>,
+    pub status: Option<String>,
+}
+
+/// `POST /api/admin/assign-scribe` – assigns/unassigns a scribe and updates request status.
+pub async fn assign_scribe(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<AssignScribeRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    let req_type = payload.r#type.unwrap_or_else(|| "exam".to_string());
+    let scribe_id = payload.scribe_id.unwrap_or_default().trim().to_string();
+    let status = payload
+        .status
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| if scribe_id.is_empty() { "pending".to_string() } else { "matched".to_string() });
+
+    let scribe_opt: Option<String> = if scribe_id.is_empty() { None } else { Some(scribe_id) };
+    let table = if req_type == "assignment" { "assignment_requests" } else { "exam_requests" };
+    let sql = format!("UPDATE {} SET scribe_id = ?1, status = ?2 WHERE id = ?3", table);
+    let is_matched = status.eq_ignore_ascii_case("matched");
+
+    state.db
+        .execute(&sql, (scribe_opt, status, payload.request_id))
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if is_matched {
+        let db = state.db.clone();
+        let req_id = payload.request_id;
+        tokio::spawn(async move {
+            let _ = crate::mailer::send_request_confirmed_emails(&db, req_id, &req_type).await;
+        });
+    }
+
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+/// `POST /api/admin/send-scribe-digest` – manually triggers the Scribe Request Digest email.
+pub async fn send_scribe_digest(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    let sent = crate::mailer::send_scribe_digest_if_needed(&state.db, true)
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::json!({ "success": true, "sent_count": sent })))
+}
+
+/// Body of `POST /api/admin/preview-emails`.
+#[derive(Deserialize)]
+pub struct PreviewEmailsRequest {
+    pub to: String,
+    pub only: Option<String>,
+}
+
+/// `POST /api/admin/preview-emails` – sends sample copies of email templates to `to` for review.
+pub async fn preview_emails(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<PreviewEmailsRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    let sent = crate::mailer::send_preview_samples(&payload.to, payload.only.as_deref())
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::json!({ "success": true, "sent_count": sent })))
+}
+
+/// Body of `POST /api/admin/send-email`.
+#[derive(Deserialize)]
+pub struct AdminSendEmailRequest {
+    pub to: String,
+    pub subject: String,
+    pub body: String,
+}
+
+/// `POST /api/admin/send-email` – sends an email from the configured Anulekh SMTP account.
+pub async fn send_email(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminSendEmailRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    admin_auth::verify_admin(&state, &headers).map_err(|e| (e.0, e.1))?;
+    let to = payload.to.trim().to_string();
+    let subject = payload.subject.trim().to_string();
+    let body = payload.body.trim().to_string();
+
+    if to.is_empty() || !to.contains('@') {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "A valid recipient email is required.".to_string()));
+    }
+    if subject.is_empty() || body.is_empty() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Subject and message body are required.".to_string()));
+    }
+
+    crate::auth::send_custom_email(&to, &subject, &body)
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(Json(serde_json::json!({ "success": true, "message": format!("Email sent to {}", to) })))
+}
+

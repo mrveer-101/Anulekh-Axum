@@ -197,6 +197,26 @@ async fn handle_insert(
     state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // Background email hooks:
+    // 1. Scribe applied for a request -> send application confirmation email.
+    if payload.table == "scribe_applications" {
+        let scribe_id = data.get("scribe_id").map(value_to_string).unwrap_or_default();
+        let req_id = data.get("request_id").map(value_to_string).unwrap_or_default().parse::<i64>().unwrap_or(0);
+        let req_type = data.get("type").map(value_to_string).unwrap_or_else(|| "exam".to_string());
+        if !scribe_id.is_empty() && req_id > 0 {
+            let db = state.db.clone();
+            tokio::spawn(async move {
+                let _ = crate::mailer::send_application_submitted_email(&db, &scribe_id, req_id, &req_type).await;
+            });
+        }
+    } else if payload.table == "exam_requests" || payload.table == "assignment_requests" {
+        // 2. New request created -> send occasional scribe digest if >= 4 pending requests.
+        let db = state.db.clone();
+        tokio::spawn(async move {
+            let _ = crate::mailer::send_scribe_digest_if_needed(&db, false).await;
+        });
+    }
+
     Ok(Json(serde_json::json!({ "data": data, "error": null })))
 }
 
@@ -241,6 +261,28 @@ async fn handle_update(
 
     state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // Background email hook: when a request is confirmed/matched, notify student & scribe.
+    if payload.table == "exam_requests" || payload.table == "assignment_requests" {
+        let is_matched = data
+            .get("status")
+            .map(value_to_string)
+            .map(|s| s.eq_ignore_ascii_case("matched"))
+            .unwrap_or(false);
+        if is_matched {
+            if let Some(filters) = &payload.filters {
+                if let Some(id_filter) = filters.iter().find(|f| f.column == "id") {
+                    if let Ok(req_id) = value_to_string(&id_filter.value).parse::<i64>() {
+                        let req_type = if payload.table == "assignment_requests" { "assignment" } else { "exam" };
+                        let db = state.db.clone();
+                        tokio::spawn(async move {
+                            let _ = crate::mailer::send_request_confirmed_emails(&db, req_id, req_type).await;
+                        });
+                    }
+                }
+            }
+        }
+    }
 
     Ok(Json(serde_json::json!({ "data": null, "error": null })))
 }

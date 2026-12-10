@@ -33,6 +33,8 @@ use std::sync::Arc;
 
 mod db;
 mod auth;
+#[path = "../Mailer/Code/mod.rs"]
+pub mod mailer;
 mod query;
 mod admin;
 mod admin_auth;
@@ -161,6 +163,9 @@ async fn async_main() {
     // Start background keepalive ping task to prevent Turso Hrana stream timeouts
     db::start_keepalive(db.clone());
 
+    // Start 1-day-before-exam email reminder scheduler
+    mailer::start_reminder_scheduler(db.clone());
+
     // Shared state: DB handle plus empty in-memory OTP and admin-session stores.
     let state = Arc::new(AppState {
         db,
@@ -216,9 +221,15 @@ async fn async_main() {
         .route("/api/admin/users",            get(admin::get_users))
         .route("/api/admin/requests",         get(admin::get_requests))
         .route("/api/admin/verify-scribe",    post(admin::verify_scribe))
+        .route("/api/admin/unverify-user",    post(admin::unverify_user))
+        .route("/api/admin/update-user",      post(admin::update_user))
         .route("/api/admin/delete-user",      post(admin::delete_user))
         .route("/api/admin/delete-request",   post(admin::delete_request))
         .route("/api/admin/modify-request",   post(admin::modify_request))
+        .route("/api/admin/assign-scribe",       post(admin::assign_scribe))
+        .route("/api/admin/send-email",          post(admin::send_email))
+        .route("/api/admin/send-scribe-digest",  post(admin::send_scribe_digest))
+        .route("/api/admin/preview-emails",      post(admin::preview_emails))
         .route("/api/admin/tickets",          get(admin::get_tickets))
         .route("/api/admin/resolve-ticket",   post(admin::resolve_ticket))
         .route("/api/admin/delete-ticket",    post(admin::delete_ticket))
