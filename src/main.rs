@@ -4,7 +4,7 @@
 //! scribes. This binary wires every module together:
 //!
 //! - `db`           – Turso (libsql) / local SQLite connection, migrations, keepalive.
-//! - `query`        – Supabase-style generic table query endpoint used by the mobile app.
+//! - `query`        – query-builder style generic table query endpoint used by the mobile app.
 //! - `auth`         – user sign-up / sign-in / password reset / Google login / account deletion.
 //! - `admin`        – admin dashboard page and its data / moderation endpoints.
 //! - `admin_auth`   – admin login, logout and in-memory session tokens.
@@ -215,7 +215,7 @@ async fn async_main() {
         .route("/api/auth/update-email",       post(auth::update_email))
         .route("/api/auth/send-email-otp",     post(auth::send_email_otp))
         .route("/api/auth/verify-email-otp",   post(auth::verify_email_otp))
-        // Generic Supabase-style table access used by the mobile app
+        // Generic query-builder style table access used by the mobile app
         .route("/api/query",                  post(query::database_query))
         // Admin dashboard data and moderation actions
         .route("/api/admin/users",            get(admin::get_users))
