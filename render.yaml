@@ -14,6 +14,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      # Google Sign-In: accepted OAuth client ID(s), comma-separated.
+      - key: GOOGLE_CLIENT_IDS
+        sync: false
       - key: SMTP_PASSWORD
         sync: false
       - key: TWILIO_ACCOUNT_SID

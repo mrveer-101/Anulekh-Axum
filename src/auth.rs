@@ -658,70 +658,155 @@ pub async fn reset_password(
     Ok(Json(serde_json::json!({ "success": true, "message": "Password reset successfully. Please login with your new password." })))
 }
 
-/// Body of `POST /api/auth/google-login`.
+/// Body of `POST /api/auth/google-login`. Exactly one of `id_token` / `access_token` is sent.
 #[derive(Deserialize)]
 pub struct GoogleLoginRequest {
-    /// Google ID token from the app's Google Sign-In, or `"mock-google-token"` for testing.
-    pub id_token: String,
-    /// Role for a newly auto-registered user (default `"student"`); ignored for existing users.
+    /// Google ID token from the native apps' Google Sign-In (account chooser).
+    pub id_token: Option<String>,
+    /// Google OAuth access token from the web sign-in popup (Google Identity Services).
+    pub access_token: Option<String>,
+    /// Role for a new account: `"student"` or `"scribe"`. Required only when the Google email has
+    /// no account yet; ignored for existing users.
     pub role: Option<String>,
     /// Phone for a newly auto-registered user; ignored for existing users.
     pub phone: Option<String>,
 }
 
-/// The subset of Google's `tokeninfo` response that we read.
+/// The subset of Google's `tokeninfo` response that we read (ID token or access token).
 #[derive(Deserialize, Serialize)]
 pub struct GoogleTokenInfo {
-    /// Email address of the Google account.
-    pub email: String,
-    /// Display name of the Google account, if shared.
+    /// Email address of the Google account (present when the `email` scope was granted).
+    pub email: Option<String>,
+    /// Display name of the Google account, if shared (ID tokens only).
     pub name: Option<String>,
+    /// OAuth client ID the token was issued to; must be one of `GOOGLE_CLIENT_IDS`.
+    pub aud: Option<String>,
+    /// Issuer; Google uses `accounts.google.com` or `https://accounts.google.com` (ID tokens only).
+    pub iss: Option<String>,
+    /// Whether Google verified the email (`"true"` as a string from tokeninfo, or a bool).
+    pub email_verified: Option<serde_json::Value>,
+}
+
+/// Google's OpenID `userinfo` response; used for the display name of web (access-token) sign-ins.
+#[derive(Deserialize)]
+struct GoogleUserInfo {
+    name: Option<String>,
+}
+
+/// Comma-separated `GOOGLE_CLIENT_IDS` env var as a list (empty when unset).
+fn google_client_ids() -> Vec<String> {
+    std::env::var("GOOGLE_CLIENT_IDS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Verifies a Google ID token or access token with Google and returns `(email, display name)`.
+///
+/// Both are checked with `https://oauth2.googleapis.com/tokeninfo` (rejects forged and expired
+/// tokens); then the audience must be one of `allowed_client_ids` and the email must be verified.
+/// ID tokens must also come from Google's issuer. For access tokens the name is read from the
+/// `userinfo` endpoint (best effort).
+async fn verify_google_identity(
+    id_token: Option<&str>,
+    access_token: Option<&str>,
+    allowed_client_ids: &[String],
+) -> Result<(String, String), (axum::http::StatusCode, String)> {
+    let client = reqwest::Client::new();
+    let (param, token) = match (id_token, access_token) {
+        (Some(t), _) => ("id_token", t),
+        (None, Some(t)) => ("access_token", t),
+        (None, None) => return Err((axum::http::StatusCode::BAD_REQUEST, "Missing Google sign-in token.".to_string())),
+    };
+
+    let res = client
+        .get("https://oauth2.googleapis.com/tokeninfo")
+        .query(&[(param, token)])
+        .send()
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to verify Google token: {}", e)))?;
+    if !res.status().is_success() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid or expired Google sign-in. Please try again.".to_string()));
+    }
+    let token_info = res.json::<GoogleTokenInfo>()
+        .await
+        .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Google response: {}", e)))?;
+
+    let aud_ok = token_info.aud.as_deref().map_or(false, |aud| allowed_client_ids.iter().any(|id| id == aud));
+    if !aud_ok {
+        tracing::warn!("google_login: token audience {:?} is not in GOOGLE_CLIENT_IDS", token_info.aud);
+        return Err((axum::http::StatusCode::BAD_REQUEST, "This Google sign-in was not issued for Anulekh.".to_string()));
+    }
+    if param == "id_token" {
+        let iss_ok = matches!(token_info.iss.as_deref(), Some("accounts.google.com") | Some("https://accounts.google.com"));
+        if !iss_ok {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid Google sign-in.".to_string()));
+        }
+    }
+    let verified = match &token_info.email_verified {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::String(s)) => s == "true",
+        _ => false,
+    };
+    let email = token_info.email.as_deref().map(|e| e.trim().to_lowercase()).unwrap_or_default();
+    if email.is_empty() || !verified {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Your Google account's email address is not verified.".to_string()));
+    }
+
+    let mut name = token_info.name.filter(|n| !n.trim().is_empty());
+    if name.is_none() && param == "access_token" {
+        if let Ok(r) = client
+            .get("https://openidconnect.googleapis.com/v1/userinfo")
+            .bearer_auth(token)
+            .send()
+            .await
+        {
+            if let Ok(info) = r.json::<GoogleUserInfo>().await {
+                name = info.name.filter(|n| !n.trim().is_empty());
+            }
+        }
+    }
+    Ok((email, name.unwrap_or_else(|| "Google User".to_string())))
 }
 
 /// `POST /api/auth/google-login` – signs in with Google, registering on first use.
 ///
-/// The ID token is checked by calling
-/// `https://oauth2.googleapis.com/tokeninfo?id_token=...`; only the HTTP status
-/// is checked (the token's audience/client id is not compared). The literal
-/// token `"mock-google-token"` skips Google and logs in as a fixed mock user.
+/// Accepts an ID token (native apps) or an access token (web popup); see
+/// [`verify_google_identity`] for the checks. Only tokens issued to Anulekh's own OAuth client(s)
+/// in the `GOOGLE_CLIENT_IDS` env var are accepted.
 ///
-/// - Existing email: returns the user with role / verification status / Aadhaar from `profiles`.
-/// - New email: creates a `users` row with a random password and a `profiles`
-///   row with the requested role, the phone, and `verification_status = 'approved'`.
+/// - Existing email: signs in and returns the user with role / verification status / Aadhaar.
+/// - New email without `role`: `428 ROLE_REQUIRED` (plain text) — the app asks "Student or
+///   Scribe?" and calls again with the same token and the role.
+/// - New email with `role`: creates a `users` row (random password, email verified) and a
+///   `profiles` row with the Google name, the role and `verification_status = 'unverified'`,
+///   so the user goes through the normal verification steps.
 ///
-/// Errors: `400 Invalid Google ID token.`; `500` on network, parse or DB errors.
+/// Errors: `400` missing/invalid/foreign/unverified token or bad role; `428 ROLE_REQUIRED`;
+/// `503` when `GOOGLE_CLIENT_IDS` is not set; `500` on network, parse or DB errors.
 pub async fn google_login(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<GoogleLoginRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, String)> {
-    // Reject mock/empty tokens so users can never fall into a shared demo profile.
-    if payload.id_token.trim().is_empty() || payload.id_token == "mock-google-token" {
+    let id_token = payload.id_token.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let access_token = payload.access_token.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    if id_token.is_none() && access_token.is_none() {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "Missing Google sign-in token.".to_string()));
+    }
+
+    // Only tokens issued to Anulekh's own OAuth client(s) are accepted.
+    let allowed_client_ids = google_client_ids();
+    if allowed_client_ids.is_empty() {
+        tracing::error!("google_login: GOOGLE_CLIENT_IDS is not set; refusing Google sign-in");
         return Err((
-            axum::http::StatusCode::BAD_REQUEST,
-            "Google Sign-In requires a verified Google account. Please sign in with your Phone Number or Email.".to_string(),
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "Google sign-in is not available right now. Please sign in with your email or phone.".to_string(),
         ));
     }
 
-    // Verify real Google ID token with Google's tokeninfo endpoint.
-    let (email, name) = {
-        let client = reqwest::Client::new();
-        let verify_url = format!("https://oauth2.googleapis.com/tokeninfo?id_token={}", payload.id_token);
-
-        let res = client.get(&verify_url)
-            .send()
-            .await
-            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to verify Google token: {}", e)))?;
-
-        if !res.status().is_success() {
-            return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid Google ID token.".to_string()));
-        }
-
-        let token_info = res.json::<GoogleTokenInfo>()
-            .await
-            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Google response: {}", e)))?;
-
-        (token_info.email.trim().to_lowercase(), token_info.name.unwrap_or_else(|| "Google User".to_string()))
-    };
+    let (email, name) = verify_google_identity(id_token, access_token, &allowed_client_ids).await?;
 
     // Check if user exists in SQLite db (case-insensitive email match)
     let mut rows = state.db
@@ -754,10 +839,15 @@ pub async fn google_login(
             },
         }))
     } else {
-        // User does not exist, auto-register them
+        // New Google account: the user must choose a role first (the app asks "Student or Scribe?").
+        let selected_role = match payload.role.as_deref().map(str::trim) {
+            Some("student") => "student".to_string(),
+            Some("scribe") => "scribe".to_string(),
+            Some(_) => return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid role.".to_string())),
+            None => return Err((axum::http::StatusCode::PRECONDITION_REQUIRED, "ROLE_REQUIRED".to_string())),
+        };
         let user_id = Uuid::new_v4().to_string()[..8].to_string();
         let random_password = Uuid::new_v4().to_string()[..12].to_string();
-        let selected_role = payload.role.unwrap_or_else(|| "student".to_string());
         let phone_num = payload.phone.unwrap_or_default();
 
         // Insert into users (Google accounts come with a verified email)
@@ -772,7 +862,7 @@ pub async fn google_login(
         // Insert into profiles
         state.db
             .execute(
-                "INSERT INTO profiles (id, full_name, role, verification_status, phone) VALUES (?1, ?2, ?3, 'approved', ?4)",
+                "INSERT INTO profiles (id, full_name, role, verification_status, phone) VALUES (?1, ?2, ?3, 'unverified', ?4)",
                 [user_id.clone(), name.clone(), selected_role.clone(), phone_num],
             )
             .await
@@ -792,7 +882,7 @@ pub async fn google_login(
                 id: user_id,
                 email,
                 role: Some(selected_role),
-                verification_status: Some("approved".to_string()),
+                verification_status: Some("unverified".to_string()),
                 aadhar_number: None,
                 email_verified: Some(true),
             },
