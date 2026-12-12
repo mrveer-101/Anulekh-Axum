@@ -9,7 +9,7 @@ The backend serves the mobile/web app, the admin panel and integrations. Every s
 |---|---|
 | `main.rs` | Builds `AppState` (database, OTP store, admin sessions, pending local uploads, upload rate limit), runs migrations, sets CORS (`CORS_ORIGINS`), registers all routes, serves public `/uploads/*` (local dev) and the logo. |
 | `db.rs` | Connects to Turso (`libsql://…`) or a local SQLite file (`DATABASE_URL`), runs `schema.sql` plus additive column migrations, keeps remote connections warm. |
-| `query.rs` | `POST /api/query` — the generic, Supabase-style data endpoint the app uses for almost all reads/writes. |
+| `query.rs` | `POST /api/query` — the generic, query-builder style data endpoint the app uses for almost all reads/writes. |
 | `auth.rs` | Sign-up/sign-in (email, phone or username), OTP flows (currently paused), forgot/reset password, Google sign-in, account deletion. |
 | `admin.rs`, `admin_auth.rs`, `admin.html` | Admin panel UI and API (users, verification, requests, applications, tickets, stats); cookie session login using `ADMIN_USERNAME`/`ADMIN_PASSWORD`. |
 | `storage.rs` | Direct media uploads: checks each request against `RULES` (kind → allowed types, max size, public/private bucket), signs a 15-min R2 PUT link with type + size, admin-only view links for private files; local-disk stand-in when R2 isn't configured. |

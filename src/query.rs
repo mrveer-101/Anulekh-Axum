@@ -1,8 +1,8 @@
-//! Generic, Supabase-style table query endpoint: `POST /api/query`.
+//! Generic, query-builder style table query endpoint: `POST /api/query`.
 //!
 //! The mobile app talks to most tables through this one endpoint instead of
-//! dedicated routes, sending a JSON description of the query (similar to the
-//! Supabase JS client: `from(table).select().eq(col, val).order(...).limit(n)`).
+//! dedicated routes, sending a JSON description of the query (built by the
+//! app's query builder in core/api.ts: `api.from(table).select().eq(col, val).order(...).limit(n)`).
 //!
 //! Request body ([`QueryPayload`], camelCase keys):
 //! ```json
@@ -163,7 +163,7 @@ async fn handle_select(
         results.push(Value::Object(map));
     }
 
-    // `single` mimics Supabase's `.single()`: return one object instead of an array.
+    // `single`: return one object instead of an array.
     if payload.single.unwrap_or(false) {
         let single_val = results.into_iter().next().unwrap_or(Value::Null);
         Ok(Json(serde_json::json!({ "data": single_val })))
