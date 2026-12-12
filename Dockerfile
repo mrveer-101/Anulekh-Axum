@@ -12,7 +12,6 @@ COPY src ./src
 COPY Mailer ./Mailer
 COPY schema.sql ./schema.sql
 COPY docs ./docs
-COPY ["Anulekh logo.png", "./Anulekh logo.png"]
 
 # Build release binary
 RUN cargo build --release
