@@ -778,14 +778,16 @@ async fn verify_google_identity(
 /// in the `GOOGLE_CLIENT_IDS` env var are accepted.
 ///
 /// - Existing email: signs in and returns the user with role / verification status / Aadhaar.
-/// - New email without `role`: `428 ROLE_REQUIRED` (plain text) — the app asks "Student or
-///   Scribe?" and calls again with the same token and the role.
-/// - New email with `role`: creates a `users` row (random password, email verified) and a
-///   `profiles` row with the Google name, the role and `verification_status = 'unverified'`,
-///   so the user goes through the normal verification steps.
+/// - New email without `role` or `phone`: `428 ROLE_REQUIRED` (plain text) — the app shows its
+///   "One last step" card (Student/Scribe, then mobile number) and calls again with the same token.
+/// - New email with `role` and `phone`: the phone is stored as `+91` + last 10 digits and must not
+///   belong to another account (same rule as `signup`); creates a `users` row (random password,
+///   email verified) and a `profiles` row with the Google name, role, phone and
+///   `verification_status = 'unverified'`, so the user goes through the normal verification steps.
 ///
-/// Errors: `400` missing/invalid/foreign/unverified token or bad role; `428 ROLE_REQUIRED`;
-/// `503` when `GOOGLE_CLIENT_IDS` is not set; `500` on network, parse or DB errors.
+/// Errors: `400` missing/invalid/foreign/unverified token, bad role or phone; `409` phone already
+/// used; `428 ROLE_REQUIRED`; `503` when `GOOGLE_CLIENT_IDS` is not set; `500` on network, parse or
+/// DB errors.
 pub async fn google_login(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<GoogleLoginRequest>,
@@ -839,16 +841,38 @@ pub async fn google_login(
             },
         }))
     } else {
-        // New Google account: the user must choose a role first (the app asks "Student or Scribe?").
+        // New Google account: the app must first collect the role ("Student or Scribe?") and a mobile
+        // number. Until both are sent it gets `428 ROLE_REQUIRED` and shows its "One last step" card.
         let selected_role = match payload.role.as_deref().map(str::trim) {
             Some("student") => "student".to_string(),
             Some("scribe") => "scribe".to_string(),
             Some(_) => return Err((axum::http::StatusCode::BAD_REQUEST, "Invalid role.".to_string())),
             None => return Err((axum::http::StatusCode::PRECONDITION_REQUIRED, "ROLE_REQUIRED".to_string())),
         };
+        let raw_phone = payload.phone.as_deref().map(str::trim).unwrap_or_default().to_string();
+        if raw_phone.is_empty() {
+            return Err((axum::http::StatusCode::PRECONDITION_REQUIRED, "ROLE_REQUIRED".to_string()));
+        }
+        // Same phone format and duplicate rule as the normal sign-up (`signup`): +91 + last 10 digits,
+        // one account per number (so phone + password login stays unambiguous).
+        let phone_digits: String = raw_phone.chars().filter(|c| c.is_ascii_digit()).collect();
+        if phone_digits.len() < 10 {
+            return Err((axum::http::StatusCode::BAD_REQUEST, "Please enter a valid 10-digit mobile number.".to_string()));
+        }
+        let last_10_phone = phone_digits[phone_digits.len() - 10..].to_string();
+        let mut phone_rows = state.db
+            .query("SELECT id FROM profiles WHERE phone LIKE ?1 LIMIT 1", [format!("%{}", last_10_phone)])
+            .await
+            .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if phone_rows.next().await.unwrap_or(None).is_some() {
+            return Err((
+                axum::http::StatusCode::CONFLICT,
+                "An account with this phone number already exists. Please sign in with your phone number instead.".to_string(),
+            ));
+        }
+        let phone_num = format!("+91{}", last_10_phone);
         let user_id = Uuid::new_v4().to_string()[..8].to_string();
         let random_password = Uuid::new_v4().to_string()[..12].to_string();
-        let phone_num = payload.phone.unwrap_or_default();
 
         // Insert into users (Google accounts come with a verified email)
         state.db
