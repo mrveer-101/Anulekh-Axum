@@ -157,3 +157,106 @@ pub async fn parse_hall_ticket(
 
     Ok(Json(parsed))
 }
+
+// ---------------------------------------------------------------------------
+// Voice answer correction: `POST /api/ai/normalize-answer`
+// ---------------------------------------------------------------------------
+
+/// Request body of `POST /api/ai/normalize-answer`: one answer heard by speech-to-text.
+#[derive(Deserialize)]
+pub struct NormalizeRequest {
+    /// Which question was answered: `"subject"` or `"venue"`.
+    pub field: String,
+    /// The raw recognised text (max 200 characters).
+    pub text: String,
+}
+
+/// Reply: the corrected value in English (the original text when nothing needed fixing).
+#[derive(Serialize)]
+pub struct NormalizeResponse {
+    pub value: String,
+}
+
+/// Server-wide cap on correction calls, so a buggy or abused client cannot run up the Gemini bill.
+const NORMALIZE_PER_MINUTE: u32 = 60;
+static NORMALIZE_WINDOW: std::sync::OnceLock<std::sync::Mutex<(std::time::Instant, u32)>> = std::sync::OnceLock::new();
+
+fn normalize_allowed() -> bool {
+    let lock = NORMALIZE_WINDOW.get_or_init(|| std::sync::Mutex::new((std::time::Instant::now(), 0)));
+    let mut w = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if w.0.elapsed() >= std::time::Duration::from_secs(60) {
+        *w = (std::time::Instant::now(), 0);
+    }
+    w.1 += 1;
+    w.1 <= NORMALIZE_PER_MINUTE
+}
+
+/// Fixes speech-to-text mistakes in a spoken exam subject or venue (e.g. "iron digital zon bopal"
+/// → "iON Digital Zone, Bopal") with one small Gemini call. Output is always English.
+/// The app treats any error as "keep what was heard", so failures here are never fatal.
+pub async fn normalize_answer(
+    Json(payload): Json<NormalizeRequest>,
+) -> Result<Json<NormalizeResponse>, ApiError> {
+    use axum::http::StatusCode;
+
+    let text = payload.text.trim();
+    let hint = match payload.field.as_str() {
+        "subject" => "an exam name or school/college subject (e.g. Mathematics, UPSC Prelims, NEET, B.Com Accountancy)",
+        "venue" => "an exam centre, college or address in India, mostly Gujarat (e.g. iON Digital Zone, Bopal, Ahmedabad)",
+        _ => return Err(ApiError(StatusCode::BAD_REQUEST, "field must be subject or venue".to_string())),
+    };
+    if text.is_empty() || text.chars().count() > 200 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "text must be 1-200 characters".to_string()));
+    }
+    if !normalize_allowed() {
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "Too many requests, try again shortly".to_string()));
+    }
+
+    let api_key = std::env::var("GEMINI_API_KEY").unwrap_or_default();
+    if api_key.trim().is_empty() {
+        return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, "GEMINI_API_KEY is not configured on the server".to_string()));
+    }
+    let model = std::env::var("GEMINI_MODEL").unwrap_or_else(|_| DEFAULT_GEMINI_MODEL.to_string());
+    let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent", model);
+
+    let prompt = format!(
+        "Speech-to-text heard this answer, which should be {hint}. Fix mis-heard words, spelling and \
+         capitalisation, and transliterate Hindi/Gujarati into English. Do not add details that were \
+         not said. If it already looks right, return it unchanged.\nHeard: {text:?}\n\
+         Reply as JSON: {{\"value\": \"...\"}}"
+    );
+    let body = serde_json::json!({
+        "contents": [{ "parts": [{ "text": prompt }] }],
+        "generationConfig": {
+            "response_mime_type": "application/json",
+            "temperature": 0,
+            "maxOutputTokens": 80
+        }
+    });
+
+    let res = reqwest::Client::new()
+        .post(&url)
+        .header("x-goog-api-key", &api_key)
+        .timeout(std::time::Duration::from_secs(4))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, format!("Gemini request failed: {}", e)))?;
+    if !res.status().is_success() {
+        return Err(ApiError(StatusCode::BAD_GATEWAY, format!("Gemini returned {}", res.status())));
+    }
+    let json: Value = res
+        .json()
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, format!("Bad Gemini response: {}", e)))?;
+
+    // Use Gemini's value when it is a sensible length; otherwise keep what was heard.
+    let value = json["candidates"][0]["content"]["parts"][0]["text"]
+        .as_str()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .and_then(|v| v["value"].as_str().map(|s| s.trim().to_string()))
+        .filter(|v| !v.is_empty() && v.chars().count() <= 200)
+        .unwrap_or_else(|| text.to_string());
+
+    Ok(Json(NormalizeResponse { value }))
+}

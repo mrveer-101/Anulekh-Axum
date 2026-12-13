@@ -246,6 +246,7 @@ async fn async_main() {
         .route("/api/support/create",          post(admin::create_ticket))
         // AI, matching and notification services
         .route("/api/ai/parse-hall-ticket",    post(ai::parse_hall_ticket))
+        .route("/api/ai/normalize-answer",     post(ai::normalize_answer))
         .route("/api/recommendations",        post(matching::recommend_scribes))
         .route("/api/notifications/whatsapp", post(whatsapp::send_whatsapp_endpoint))
         // File storage (Cloudflare R2, or local uploads/ folder as a fallback)
