@@ -21,11 +21,11 @@ pub struct AppVersionResponse {
 }
 
 pub async fn get_app_version() -> impl IntoResponse {
-    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
+    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.2.5".to_string());
     let latest_version_code = std::env::var("LATEST_VERSION_CODE")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(9);
+        .unwrap_or(10);
 
     let min_supported_version =
         std::env::var("MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.0.1".to_string());
@@ -52,19 +52,19 @@ pub async fn get_app_version() -> impl IntoResponse {
         .unwrap_or_else(|_| "itms-apps://apps.apple.com/app/id6821392459".to_string());
 
     let ios_latest_version =
-        std::env::var("IOS_LATEST_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
+        std::env::var("IOS_LATEST_VERSION").unwrap_or_else(|_| "1.2.5".to_string());
     let ios_min_supported_version =
         std::env::var("IOS_MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
     let ios_latest_build_number = std::env::var("IOS_LATEST_BUILD_NUMBER")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(8);
+        .unwrap_or(10);
 
     let features = vec![
-        "🎙️ iOS Siri & Voice AI: Hands-free exam request booking, scribe checks, and voice chat.".to_string(),
-        "🔔 Instant Action Notifications: Live device status bar alerts for chat and urgent actions.".to_string(),
-        "⚡ Background Tab Pre-loading: Zero-delay tab switching with pull-to-refresh support.".to_string(),
-        "🛡️ Apple App Intents: Full iOS 16+ Siri Shortcuts and accessibility integration.".to_string(),
+        "🔐 Google Sign-In: Fast, verified sign-in across Android, iOS, and Web.".to_string(),
+        "📧 Optional Email & Verification: Add or verify your email anytime in Settings.".to_string(),
+        "⚡ Faster Performance: Cached profile photos, chat images, and smoother navigation.".to_string(),
+        "🎙️ Smarter Voice Assistant: Improved speech-to-text accuracy and cleaner notifications.".to_string(),
     ];
 
     let response = AppVersionResponse {
@@ -73,8 +73,8 @@ pub async fn get_app_version() -> impl IntoResponse {
         min_supported_version,
         min_supported_version_code,
         force_update,
-        title: "Exciting New Update Available! 🚀".to_string(),
-        message: "Anulekh 1.2 is here with iOS Siri integration, hands-free exam booking, and live notifications.".to_string(),
+        title: "Update Available: Anulekh 1.2.5 🚀".to_string(),
+        message: "Anulekh 1.2.5 is here with Google Sign-In, faster caching, cleaner notifications, and smoother performance.".to_string(),
         features,
         play_store_url,
         market_url,
