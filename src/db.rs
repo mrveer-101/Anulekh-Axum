@@ -2,7 +2,7 @@
 //!
 //! - [`get_db`] chooses remote vs. local from `DATABASE_URL`.
 //! - [`run_migrations`] applies `schema.sql` (all `CREATE TABLE IF NOT EXISTS`)
-//!   plus a list of additive `ALTER TABLE ... ADD COLUMN` upgrades on every start.
+//!   plus a list of additive `ALTER TABLE ... ADD COLUMN` upgrades and the lookup indexes on every start.
 //! - [`start_keepalive`] pings a remote Turso database every 4 minutes so its
 //!   Hrana (HTTP/WebSocket) stream does not time out while the server is idle.
 //!
@@ -137,6 +137,29 @@ pub async fn run_migrations(db: &DbEngine) {
     for stmt in additive {
         if let Err(e) = conn.execute(stmt, ()).await {
             tracing::debug!("Skipping additive migration ({}): {}", stmt, e);
+        }
+    }
+
+    // Indexes on the columns the app filters by, so lookups don't scan whole tables.
+    // IF NOT EXISTS makes this a no-op after the first start; a failure is logged and skipped.
+    let indexes = [
+        "CREATE INDEX IF NOT EXISTS idx_exam_requests_student ON exam_requests(student_id)",
+        "CREATE INDEX IF NOT EXISTS idx_exam_requests_scribe ON exam_requests(scribe_id)",
+        "CREATE INDEX IF NOT EXISTS idx_exam_requests_status ON exam_requests(status)",
+        "CREATE INDEX IF NOT EXISTS idx_assignment_requests_student ON assignment_requests(student_id)",
+        "CREATE INDEX IF NOT EXISTS idx_assignment_requests_scribe ON assignment_requests(scribe_id)",
+        "CREATE INDEX IF NOT EXISTS idx_assignment_requests_status ON assignment_requests(status)",
+        "CREATE INDEX IF NOT EXISTS idx_scribe_applications_request ON scribe_applications(request_id)",
+        "CREATE INDEX IF NOT EXISTS idx_scribe_applications_scribe ON scribe_applications(scribe_id)",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read)",
+        "CREATE INDEX IF NOT EXISTS idx_chat_messages_request ON chat_messages(request_id)",
+        "CREATE INDEX IF NOT EXISTS idx_scribe_reviews_scribe ON scribe_reviews(scribe_id)",
+        "CREATE INDEX IF NOT EXISTS idx_student_reviews_scribe ON student_reviews(scribe_id)",
+        "CREATE INDEX IF NOT EXISTS idx_profiles_role ON profiles(role)",
+    ];
+    for stmt in indexes {
+        if let Err(e) = conn.execute(stmt, ()).await {
+            tracing::warn!("Index not created ({}): {}", stmt, e);
         }
     }
 
