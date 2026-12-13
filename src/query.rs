@@ -19,10 +19,11 @@
 //!
 //! How it maps to SQL:
 //! - `table` must be one of [`ALLOWED_TABLES`], otherwise `400 Invalid table access`.
-//! - Each filter becomes `<column> = ?N`, `<column> != ?N` when `operator == "neq"`, or
+//! - Each filter becomes `<column> = ?N`, `<column> != ?N` when `operator == "neq"`,
+//!   `<column> > ?N` when `operator == "gt"` (e.g. only rows newer than a known id), or
 //!   `<column> IN (?N, ?N+1, ...)` when `operator == "in"` (value must be a JSON array of at most
 //!   [`MAX_IN_VALUES`] items; an empty array matches nothing). Any other or missing operator means
-//!   equality. All filters are joined with `AND`; there is no OR, LIKE, `<`/`>` or IS NULL.
+//!   equality. All filters are joined with `AND`; there is no OR, LIKE, `<` or IS NULL.
 //! - Column names (filters, insert/update keys) are reduced to `[A-Za-z0-9_]` ([`clean_ident`]) so
 //!   they can never inject SQL; values are always bound parameters.
 //! - Filter values and `data` values are bound as text parameters (see
@@ -64,8 +65,8 @@ pub struct QueryFilter {
     pub column: String,
     /// Value to compare against; bound as a text parameter via [`value_to_string`].
     pub value: Value,
-    /// `"neq"` produces `!=`, `"in"` produces `IN (...)` (value = array); anything else `=`.
-    pub operator: Option<String>, // "neq" | "in" | default "eq"
+    /// `"neq"` produces `!=`, `"gt"` produces `>`, `"in"` produces `IN (...)` (value = array); anything else `=`.
+    pub operator: Option<String>, // "neq" | "gt" | "in" | default "eq"
 }
 
 /// JSON body of `POST /api/query` (keys are camelCase, e.g. `sortField`).
@@ -318,7 +319,11 @@ fn push_where(
             }).collect();
             clauses.push(format!("{} IN ({})", col, placeholders.join(", ")));
         } else {
-            let op = if f.operator.as_deref() == Some("neq") { "!=" } else { "=" };
+            let op = match f.operator.as_deref() {
+                Some("neq") => "!=",
+                Some("gt") => ">",
+                _ => "=",
+            };
             clauses.push(format!("{} {} ?{}", col, op, *param_idx));
             params.push(value_to_string(&f.value));
             *param_idx += 1;
@@ -397,6 +402,8 @@ mod tests {
         ]).unwrap();
         assert_eq!(sql, "SELECT * FROM t WHERE status = ?1 AND request_id IN (?2, ?3, ?4) AND id != ?5");
         assert_eq!(params, vec!["pending", "3", "7", "9", "5"]);
+        let (sql, _) = build(vec![filter("id", serde_json::json!(42), Some("gt"))]).unwrap();
+        assert_eq!(sql, "SELECT * FROM t WHERE id > ?1");
     }
 
     #[test]
