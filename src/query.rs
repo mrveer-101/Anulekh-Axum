@@ -19,9 +19,13 @@
 //!
 //! How it maps to SQL:
 //! - `table` must be one of [`ALLOWED_TABLES`], otherwise `400 Invalid table access`.
-//! - Each filter becomes `<column> = ?N`, or `<column> != ?N` when
-//!   `operator == "neq"`. Any other or missing operator means equality.
-//!   All filters are joined with `AND`; there is no OR, LIKE, IN, `<`/`>` or IS NULL.
+//! - Each filter becomes `<column> = ?N`, `<column> != ?N` when `operator == "neq"`,
+//!   `<column> > ?N` when `operator == "gt"` (e.g. only rows newer than a known id), or
+//!   `<column> IN (?N, ?N+1, ...)` when `operator == "in"` (value must be a JSON array of at most
+//!   [`MAX_IN_VALUES`] items; an empty array matches nothing). Any other or missing operator means
+//!   equality. All filters are joined with `AND`; there is no OR, LIKE, `<` or IS NULL.
+//! - Column names (filters, insert/update keys) are reduced to `[A-Za-z0-9_]` ([`clean_ident`]) so
+//!   they can never inject SQL; values are always bound parameters.
 //! - Filter values and `data` values are bound as text parameters (see
 //!   [`value_to_string`]); SQLite type affinity converts them back for numeric columns.
 //! - `select`: `SELECT * FROM t [WHERE ...] [ORDER BY sortField ASC|DESC] [LIMIT n]`.
@@ -61,8 +65,8 @@ pub struct QueryFilter {
     pub column: String,
     /// Value to compare against; bound as a text parameter via [`value_to_string`].
     pub value: Value,
-    /// `"neq"` produces `!=`; anything else (or absent) produces `=`.
-    pub operator: Option<String>, // "neq" or default "eq"
+    /// `"neq"` produces `!=`, `"gt"` produces `>`, `"in"` produces `IN (...)` (value = array); anything else `=`.
+    pub operator: Option<String>, // "neq" | "gt" | "in" | default "eq"
 }
 
 /// JSON body of `POST /api/query` (keys are camelCase, e.g. `sortField`).
@@ -120,18 +124,7 @@ async fn handle_select(
     let mut param_idx = 1;
 
     // WHERE: one numbered placeholder (?1, ?2, ...) per filter, joined with AND.
-    if let Some(filters) = &payload.filters {
-        if !filters.is_empty() {
-            let clauses: Vec<String> = filters.iter().map(|f| {
-                let op = if f.operator.as_deref() == Some("neq") { "!=" } else { "=" };
-                let clause = format!("{} {} ?{}", f.column, op, param_idx);
-                params.push(value_to_string(&f.value));
-                param_idx += 1;
-                clause
-            }).collect();
-            sql += &format!(" WHERE {}", clauses.join(" AND "));
-        }
-    }
+    push_where(&mut sql, &payload.filters, &mut params, &mut param_idx)?;
 
     // ORDER BY: the sort column is stripped to [A-Za-z0-9_] because it cannot be a bound parameter.
     if let Some(field) = &payload.sort_field {
@@ -189,7 +182,7 @@ async fn handle_insert(
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({})",
         payload.table,
-        cols.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(", "),
+        cols.iter().map(|c| clean_ident(c)).collect::<Vec<_>>().join(", "),
         placeholders.join(", ")
     );
     let params: Vec<String> = data.values().map(value_to_string).collect();
@@ -238,7 +231,7 @@ async fn handle_update(
     // SET clause takes placeholders ?1..?k; WHERE placeholders continue from ?k+1.
     let mut param_idx = 1;
     let set_clauses: Vec<String> = data.keys().map(|col| {
-        let clause = format!("{} = ?{}", col, param_idx);
+        let clause = format!("{} = ?{}", clean_ident(col), param_idx);
         param_idx += 1;
         clause
     }).collect();
@@ -246,18 +239,7 @@ async fn handle_update(
     let mut params: Vec<String> = data.values().map(value_to_string).collect();
     let mut sql = format!("UPDATE {} SET {}", payload.table, set_clauses.join(", "));
 
-    if let Some(filters) = &payload.filters {
-        if !filters.is_empty() {
-            let clauses: Vec<String> = filters.iter().map(|f| {
-                let op = if f.operator.as_deref() == Some("neq") { "!=" } else { "=" };
-                let clause = format!("{} {} ?{}", f.column, op, param_idx);
-                params.push(value_to_string(&f.value));
-                param_idx += 1;
-                clause
-            }).collect();
-            sql += &format!(" WHERE {}", clauses.join(" AND "));
-        }
-    }
+    push_where(&mut sql, &payload.filters, &mut params, &mut param_idx)?;
 
     state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -293,6 +275,64 @@ async fn handle_update(
 /// Strings are used as-is; numbers and booleans use their JSON text (`true`/`false`);
 /// arrays and objects are stored as JSON text; `null` becomes an empty string
 /// (so a JSON `null` cannot store SQL `NULL` through this endpoint).
+/// Largest list accepted by one `in` filter.
+const MAX_IN_VALUES: usize = 500;
+
+/// Keeps only `[A-Za-z0-9_]`, so a column name sent by the client can never inject SQL.
+fn clean_ident(name: &str) -> String {
+    name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
+}
+
+/// Appends ` WHERE ...` for `filters` (joined with AND), pushing each bound value onto `params`
+/// and advancing `param_idx`. Used by select, update and delete.
+fn push_where(
+    sql: &mut String,
+    filters: &Option<Vec<QueryFilter>>,
+    params: &mut Vec<String>,
+    param_idx: &mut usize,
+) -> Result<(), (axum::http::StatusCode, String)> {
+    let bad = |msg: &str| (axum::http::StatusCode::BAD_REQUEST, msg.to_string());
+    let Some(filters) = filters else { return Ok(()) };
+    if filters.is_empty() {
+        return Ok(());
+    }
+    let mut clauses = Vec::with_capacity(filters.len());
+    for f in filters {
+        let col = clean_ident(&f.column);
+        if col.is_empty() {
+            return Err(bad("Invalid filter column"));
+        }
+        if f.operator.as_deref() == Some("in") {
+            let items = f.value.as_array().ok_or_else(|| bad("'in' filter value must be an array"))?;
+            if items.len() > MAX_IN_VALUES {
+                return Err(bad("Too many values in 'in' filter"));
+            }
+            if items.is_empty() {
+                clauses.push("0 = 1".to_string()); // IN () matches nothing
+                continue;
+            }
+            let placeholders: Vec<String> = items.iter().map(|v| {
+                params.push(value_to_string(v));
+                let p = format!("?{}", *param_idx);
+                *param_idx += 1;
+                p
+            }).collect();
+            clauses.push(format!("{} IN ({})", col, placeholders.join(", ")));
+        } else {
+            let op = match f.operator.as_deref() {
+                Some("neq") => "!=",
+                Some("gt") => ">",
+                _ => "=",
+            };
+            clauses.push(format!("{} {} ?{}", col, op, *param_idx));
+            params.push(value_to_string(&f.value));
+            *param_idx += 1;
+        }
+    }
+    sql.push_str(&format!(" WHERE {}", clauses.join(" AND ")));
+    Ok(())
+}
+
 fn value_to_string(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -329,21 +369,56 @@ async fn handle_delete(
     let mut param_idx = 1;
 
     // WHERE: same filter-to-SQL mapping as handle_select.
-    if let Some(filters) = &payload.filters {
-        if !filters.is_empty() {
-            let clauses: Vec<String> = filters.iter().map(|f| {
-                let op = if f.operator.as_deref() == Some("neq") { "!=" } else { "=" };
-                let clause = format!("{} {} ?{}", f.column, op, param_idx);
-                params.push(value_to_string(&f.value));
-                param_idx += 1;
-                clause
-            }).collect();
-            sql += &format!(" WHERE {}", clauses.join(" AND "));
-        }
-    }
+    push_where(&mut sql, &payload.filters, &mut params, &mut param_idx)?;
 
     state.conn().execute(&sql, params).await
         .map_err(|e| (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(serde_json::json!({ "data": null, "error": null })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filter(column: &str, value: Value, operator: Option<&str>) -> QueryFilter {
+        QueryFilter { column: column.to_string(), value, operator: operator.map(str::to_string) }
+    }
+
+    fn build(filters: Vec<QueryFilter>) -> Result<(String, Vec<String>), (axum::http::StatusCode, String)> {
+        let mut sql = String::from("SELECT * FROM t");
+        let mut params = vec![];
+        let mut idx = 1;
+        push_where(&mut sql, &Some(filters), &mut params, &mut idx)?;
+        Ok((sql, params))
+    }
+
+    #[test]
+    fn eq_neq_and_in() {
+        let (sql, params) = build(vec![
+            filter("status", serde_json::json!("pending"), None),
+            filter("request_id", serde_json::json!([3, 7, 9]), Some("in")),
+            filter("id", serde_json::json!(5), Some("neq")),
+        ]).unwrap();
+        assert_eq!(sql, "SELECT * FROM t WHERE status = ?1 AND request_id IN (?2, ?3, ?4) AND id != ?5");
+        assert_eq!(params, vec!["pending", "3", "7", "9", "5"]);
+        let (sql, _) = build(vec![filter("id", serde_json::json!(42), Some("gt"))]).unwrap();
+        assert_eq!(sql, "SELECT * FROM t WHERE id > ?1");
+    }
+
+    #[test]
+    fn empty_in_matches_nothing() {
+        let (sql, params) = build(vec![filter("id", serde_json::json!([]), Some("in"))]).unwrap();
+        assert_eq!(sql, "SELECT * FROM t WHERE 0 = 1");
+        assert!(params.is_empty());
+    }
+
+    #[test]
+    fn rejects_bad_in_and_strips_column_injection() {
+        assert!(build(vec![filter("id", serde_json::json!("1"), Some("in"))]).is_err());
+        assert!(build(vec![filter("id", serde_json::json!(vec![0; MAX_IN_VALUES + 1]), Some("in"))]).is_err());
+        let (sql, _) = build(vec![filter("id = 1 OR 1=1 --", serde_json::json!(1), None)]).unwrap();
+        assert_eq!(sql, "SELECT * FROM t WHERE id1OR11 = ?1");
+        assert!(build(vec![filter("; --", serde_json::json!(1), None)]).is_err());
+    }
 }
