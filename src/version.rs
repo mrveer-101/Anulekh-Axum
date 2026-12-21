@@ -21,11 +21,11 @@ pub struct AppVersionResponse {
 }
 
 pub async fn get_app_version() -> impl IntoResponse {
-    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.2.6".to_string());
+    let latest_version = std::env::var("LATEST_VERSION").unwrap_or_else(|_| "1.5.0".to_string());
     let latest_version_code = std::env::var("LATEST_VERSION_CODE")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(11);
+        .unwrap_or(14);
 
     let min_supported_version =
         std::env::var("MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.0.1".to_string());
@@ -52,19 +52,19 @@ pub async fn get_app_version() -> impl IntoResponse {
         .unwrap_or_else(|_| "itms-apps://apps.apple.com/app/id6821392459".to_string());
 
     let ios_latest_version =
-        std::env::var("IOS_LATEST_VERSION").unwrap_or_else(|_| "1.2.6".to_string());
+        std::env::var("IOS_LATEST_VERSION").unwrap_or_else(|_| "1.5.0".to_string());
     let ios_min_supported_version =
         std::env::var("IOS_MIN_SUPPORTED_VERSION").unwrap_or_else(|_| "1.2.0".to_string());
     let ios_latest_build_number = std::env::var("IOS_LATEST_BUILD_NUMBER")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(11);
+        .unwrap_or(14);
 
     let features = vec![
-        "🔐 Google Sign-In: Fast, verified sign-in across Android, iOS, and Web.".to_string(),
-        "📧 Optional Email & Verification: Add or verify your email anytime in Settings.".to_string(),
-        "⚡ Faster Performance: Cached profile photos, chat images, and smoother navigation.".to_string(),
-        "🎙️ Smarter Voice Assistant: Improved speech-to-text accuracy and cleaner notifications.".to_string(),
+        "✨ Redesigned Request Flow: Quick 2-option New Request modal with optional Admit Card auto-fill.".to_string(),
+        "📅 Split Date & Time Pickers: Effortless separate DD/MM/YYYY and HH:MM selection for exams & assignments.".to_string(),
+        "📍 Smarter Ahmedabad Venue Maps: Accurate full-location Google Maps search with colorful pin icons.".to_string(),
+        "🎨 Refreshed Scribe Home & Notifications: Cleaner hero card, softer theme, and orange unread filter.".to_string(),
     ];
 
     let response = AppVersionResponse {
@@ -73,8 +73,8 @@ pub async fn get_app_version() -> impl IntoResponse {
         min_supported_version,
         min_supported_version_code,
         force_update,
-        title: "Update Available: Anulekh 1.2.6 🚀".to_string(),
-        message: "Anulekh 1.2.6 is here with an improved Date of Birth selector, Google Sign-In, faster caching, and smoother performance.".to_string(),
+        title: "Update Available: Anulekh 1.5.0 🚀".to_string(),
+        message: "Anulekh 1.5.0 brings a simpler request flow, split date/time pickers, improved Ahmedabad Google Maps search, cleaner notifications, and a refreshed Scribe Home.".to_string(),
         features,
         play_store_url,
         market_url,
